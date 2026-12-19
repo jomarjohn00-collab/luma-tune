@@ -1,0 +1,61 @@
+{
+ "name": "LUMA TUNE",
+ "short_name": "LUMA TUNE",
+ "description": "Free offline music player. Play. Discover. Feel.",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "orientation": "any",
+ "background_color": "#050507",
+ "theme_color": "#050507",
+ "categories": [
+  "music",
+  "entertainment"
+ ],
+ "icons": [
+  {
+   "src": "assets/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "assets/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "assets/icon-maskable-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ],
+ "id": "./",
+ "lang": "en",
+ "dir": "ltr",
+ "prefer_related_applications": false,
+ "shortcuts": [
+  {
+   "name": "Library",
+   "url": "./#library",
+   "icons": [
+    {
+     "src": "assets/icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "Audio Studio",
+   "url": "./#studio",
+   "icons": [
+    {
+     "src": "assets/icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,81 @@
+name: Deploy web to GitHub Pages
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  unit:
+    name: Unit tests (logic, lyrics, sync merge, pitch shifter)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node --test tests/unit.test.mjs
+  sql:
+    name: Database security tests (real PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_PASSWORD: postgres }
+        ports: ['5432:5432']
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env: { PGHOST: localhost, PGPORT: '5432', PGUSER: postgres, PGPASSWORD: postgres }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - run: pip install "psycopg[binary]"
+      - run: python3 tests/sql/run_sql_tests.py
+  e2e:
+    name: Browser end-to-end tests (informational)
+    runs-on: ubuntu-latest
+    continue-on-error: true   # never blocks a deploy; check its log for regressions
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.12' }
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - run: pip install playwright && python3 -m playwright install --with-deps chromium
+      - run: npm install --no-save axe-core@4.10.2
+      - run: bash tests/make_media.sh tests/media && python3 tests/e2e.py
+  deploy:
+    needs: [unit, sql]
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.d.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - name: Write PUBLIC config from repository Variables (optional; empty = Local Mode)
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          AI_FUNCTION: ${{ vars.AI_FUNCTION }}
+        run: |
+          if [ -n "$SUPABASE_URL" ]; then
+            node -e 'const c={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY,AI_FUNCTION:process.env.AI_FUNCTION||"ai-assistant"};
+              if(!/^https:\/\//.test(c.SUPABASE_URL)) throw new Error("SUPABASE_URL must start with https://");
+              if(/service_role/.test(Buffer.from((c.SUPABASE_ANON_KEY.split(".")[1]||""),"base64").toString())) throw new Error("Refusing to publish a service_role key. Use the anon key.");
+              require("fs").writeFileSync("config.js","// generated at deploy time from public repository variables\nwindow.LUMA_CONFIG = "+JSON.stringify(c)+";\n")'
+            echo "Cloud mode config written"; else echo "No SUPABASE_URL variable: deploying in Local Mode"; fi
+      - name: Assemble site
+        run: |
+          mkdir _site
+          cp -r index.html config.js manifest.webmanifest sw.js css js assets PRIVACY.md TERMS.md _site/
+          touch _site/.nojekyll
+          for f in js/app.js js/core.js js/db.js js/engine.js js/cloud.js js/admin.js js/i18n.js js/pitch-worklet.js; do test -f "_site/$f" || { echo "missing $f"; exit 1; }; done
+          ls -R _site | head -50
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: _site }
+      - id: d
+        uses: actions/deploy-pages@v4
+      - name: Smoke-test the deployed URL
+        run: |
+          sleep 10
+          URL="${{ steps.d.outputs.page_url }}"
+          for p in "" index.html js/app.js js/pitch-worklet.js manifest.webmanifest sw.js; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" "$URL$p"); echo "$code $URL$p"; [ "$code" = "200" ] || exit 1; done

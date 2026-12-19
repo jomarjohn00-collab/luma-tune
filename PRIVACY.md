@@ -1,0 +1,11 @@
+# Privacy Policy — LUMA TUNE
+LUMA TUNE is free. Your audio files are stored only on your device (browser/app storage) and are never uploaded.
+If you create an account, we store: your email, display name, and synced settings, playlists, favorites, listening history and lyrics you added. Data is protected by Row Level Security so only you can read it. You can export a backup, sign out everywhere, or delete your account (and its cloud data) in Settings.
+Optional online features contact third parties only when you use them: iTunes Search (30-second previews), LRCLIB (lyrics), YouTube (only if you open a link), Google (only if you choose Google sign-in).
+*Template: have it reviewed for your jurisdiction before public launch.*
+
+## V4 additions
+- **Signed-in accounts** also store: a random per-install device ID with a device label (browser/OS), first/last seen time and revoked flag; security events (sign-ins from new devices, suspensions, two-factor changes); in-app notifications; reports you file; shared playlists you create (track titles/artists only — never audio).
+- **Error reports**: when signed in, short error messages from the app (no audio, no library contents) may be logged to help fix bugs (max 30/hour).
+- **Voice**: the microphone is used only while you press the mic button; speech is recognised by your browser's speech service. LUMA TUNE stores only the resulting text command in the on-screen chat.
+- You can delete your account (Settings → Your data); the owner account must transfer ownership first.
