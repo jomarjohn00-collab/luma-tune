@@ -564,3 +564,12 @@ grant execute on function is_owner(), owner_ok(), has_perm(text), my_permissions
   set_suspended(uuid, boolean, text), set_role_permission(text, text, boolean), admin_search_users(text, int), save_setting(text, text), set_flag(text, boolean), publish_release(text, text, text, boolean),
   send_notification(uuid, text, text), handle_report(uuid, text, text), record_device(text, text, text, text), revoke_device(uuid, text, boolean), report_auth_event(text, jsonb), log_client_error(text, jsonb),
   mark_notifications_read(uuid[]), push_user_data(jsonb, timestamptz), share_playlist(uuid, text, text), admin_overview(), system_status(), export_backup(), restore_backup(jsonb), delete_my_account() to authenticated;
+
+-- Table privileges (newer Supabase projects no longer grant these by default). Row Level Security still decides which rows each user can touch.
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on all tables in schema public to anon, authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to anon, authenticated, service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to anon, authenticated;
+alter default privileges in schema public grant all on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to anon, authenticated, service_role;
