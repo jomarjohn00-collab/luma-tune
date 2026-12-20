@@ -44,3 +44,7 @@ export const setLang = l => { cur = D[l] ? l : 'en'; if (typeof document !== 'un
 export const getLang = () => cur;
 export function t(key, vars) { let s = (D[cur] && D[cur][key]) ?? D.en[key] ?? key; if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll('{' + k + '}', String(v)); return s; }
 export const dictKeys = l => Object.keys(D[l] || {});
+// v4.1: new UI strings are written in English and looked up in the Filipino dictionary (js/i18n-fil.js).
+// tests/unit.test.mjs checks that every tr('…') string in the app has a Filipino entry.
+import { FIL } from './i18n-fil.js';
+export function tr(en, vars) { if (vars && +vars.n === 1) en = en.replace(/\{n\} (\w+?)s\b/, '{n} $1'); let s = cur === 'fil' ? (FIL[en] ?? en) : en; if (vars) for (const [k, v] of Object.entries(vars)) s = s.replaceAll('{' + k + '}', String(v)); return s; }

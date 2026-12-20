@@ -1,4 +1,24 @@
-# LUMA TUNE v4.0 — PLAY. DISCOVER. FEEL.
+# LUMA TUNE v4.1 — PLAY. DISCOVER. FEEL.
+
+## What's new in 4.1.0
+| Area | 4.1 |
+|---|---|
+| Design | Liquid glass (frosted blur + saturation, specular gradient edges, artwork-coloured animated background), header with ⋯ menu, floating pill navigation (Home / Search / Library), floating mini player with progress ring, dynamic colour from artwork |
+| Home | Mood chips (your own tags, genre tags, or on-device tempo/energy analysis), Quick picks carousel, Speed dial, Recently added, Forgotten favorites |
+| Search | Library search (title / artist / album / lyrics), Explore → Mood & Genres cards, Suggestions → recent searches |
+| Library | Liked songs, Offline, Cached, Local files (folders), My top 50, Most played (Play all / shuffle), Recently played, Playlists / Artists / Albums / Folders |
+| Player | Now Playing screen, Apple-style lyrics view, queue sheet (lock, shuffle/repeat/infinite autoplay, Continue Playing filters, drag, swipe to remove), song sheet (volume, radio, add to playlist, speed dial, copy link, share, AOD mode, mood, details) |
+| Settings | Profile card, Essentials (Appearance, Playback, Lyrics, Listening Stats), Canvas, Content, Notification & media controls, Behavior (pause/clear history, incognito), Integration (ListenBrainz), Internet, **Performance mode**, Storage, Backup and restore (validated), Developer options, Updates, About |
+| Performance mode | Battery saver / Balanced / High quality presets + individual toggles (glass, blur strength, reduce animations, animated background, visualizer fps, artwork cache quality, audio latency hint, unload pitch worklet, lazy lists > 200 songs, background analysis). Applied as classes on `<html>` |
+| Playback | Crossfade 0–12 s (two decks), gapless preload, speed, pitch, per-song loudness normalisation, skip silence, sleep timer, resume, auto-next, default shuffle/repeat, bass boost, EQ |
+| Android app | Capacitor shell with status bar colour and hardware Back (closes AOD/menu/dialog/sheet/player first, then goes Home, then exits); LUMA TUNE launcher icons (`resources/android`) |
+
+Not offered (honest): Last.fm (needs a secret that cannot be kept safe in a web app), Discord status (needs a desktop app), "Music Together" (needs a server), streaming from YouTube Music / Spotify (no official API).
+
+### Android release signing (4.1)
+CI (`Build Android APK`) produces a debug APK and an **unsigned** release APK. Sign the release locally with your own keystore — never commit it:
+`apksigner sign --ks luma-release.jks --ks-key-alias luma --ks-pass file:keystore-password.txt --key-pass file:keystore-password.txt --out LUMA-TUNE.apk app-release-unsigned.apk`. Every later update must be signed with the same key.
+
 
 Free music player for **Web (PWA)** and **Android** (Capacitor). No subscriptions, no ads. It works fully offline with **no setup at all** (Local Mode). Accounts, cloud sync and the Master Admin Dashboard are optional and run on Supabase.
 

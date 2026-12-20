@@ -7,18 +7,22 @@
 <link rel="stylesheet" href="css/styles.css"><title>LUMA TUNE</title></head>
 <body>
 <a class="skip" href="#view">Skip to content</a>
+<div id="bgfx" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i></div>
 <div id="splash" aria-hidden="true"><img class="brand-logo" src="assets/logo-transparent.png" alt=""><h1 class="brand-name">LUMA TUNE</h1><p class="brand-tag">PLAY. DISCOVER. FEEL.</p></div>
 <div class="app" id="app" hidden>
-  <aside class="side" aria-label="Main navigation"><div class="brand"><img class="brand-logo" src="assets/logo-transparent.png" alt="" width="34" height="34"><div><b class="brand-name">LUMA TUNE</b><small class="brand-tag">PLAY. DISCOVER. FEEL.</small></div></div>
-    <nav id="nav"></nav><div class="side-foot"><div id="cloud-pill" class="pill" role="status"></div></div></aside>
-  <main class="main"><header class="top"><h1 id="title">Home</h1><div class="top-r"><button class="ib" id="bell" aria-label="Notifications">🔔<i id="bell-dot" hidden></i></button><button class="ib" id="mic" aria-label="Voice control" aria-pressed="false">🎙</button><button class="ib" id="avatar" aria-label="Account">L</button></div></header>
-    <div id="banner" role="status" hidden></div><div id="view" tabindex="-1"></div></main>
-  <div class="mini" id="mini" hidden><div class="art" id="mini-art"></div><div class="meta" id="mini-meta" tabindex="0" role="button" aria-label="Open player"><b>Nothing playing</b><small></small></div><div class="ctl"><button class="ib" id="m-prev" aria-label="Previous">⏮</button><button class="ib big" id="m-play" aria-label="Play">▶</button><button class="ib" id="m-next" aria-label="Next">⏭</button></div><div class="mbar" aria-hidden="true"><i id="mini-bar"></i></div></div>
-  <nav class="tabbar" id="tabbar" aria-label="Tabs"></nav>
+  <header class="top"><button class="brandbtn press" data-a="nav" data-v="home" aria-label="LUMA TUNE — Home"><img class="brand-logo" src="assets/logo-transparent.png" alt="" width="30" height="30"><b class="brand-name">LUMA TUNE</b></button>
+    <div class="top-r"><button class="ib glass press" id="mic" aria-label="Voice control" aria-pressed="false"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button><button class="ib glass press" id="more" aria-haspopup="menu" aria-expanded="false" aria-controls="menu" aria-label="More"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8" fill="currentColor"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><circle cx="19" cy="12" r="1.8" fill="currentColor"/></svg><i id="more-dot" class="dot" hidden></i></button></div></header>
+  <div id="menu" class="dropdown glass" role="menu" aria-label="Menu" hidden></div>
+  <main class="main" id="main"><h1 id="title" class="sr-only">Home</h1><div id="banner" role="status" hidden></div><div id="view" tabindex="-1"></div></main>
+  <div class="mini glass" id="mini" hidden><div class="mart" aria-hidden="true"><svg class="ring" viewBox="0 0 48 48"><circle class="rbg" cx="24" cy="24" r="22"/><circle class="rfg" id="mini-ring" cx="24" cy="24" r="22"/></svg><div class="art" id="mini-art"></div></div><div class="meta" id="mini-meta" tabindex="0" role="button" aria-label="Open player"><b>Nothing playing</b><small></small></div><div class="ctl"><button class="ib flat press" id="m-prev" aria-label="Previous"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11.5 12 20 6v12zM3.5 12 12 6v12z" fill="currentColor"/></svg></button><button class="ib big press" id="m-play" aria-label="Play"></button><button class="ib flat press" id="m-next" aria-label="Next"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.5 12 4 6v12zM20.5 12 12 6v12z" fill="currentColor"/></svg></button></div><div class="mbar" aria-hidden="true"><i id="mini-bar"></i></div></div>
+  <nav class="tabbar glass" id="tabbar" aria-label="Tabs"></nav>
 </div>
 <section id="player" class="sheet" hidden aria-label="Player"></section>
+<div id="sheet" class="bsheet" hidden></div>
+<div id="aod" role="dialog" aria-label="Always-on display" hidden></div>
+<div id="fps" aria-hidden="true" hidden></div>
 <div id="modal" class="modal" hidden></div><div id="toast" role="status" aria-live="polite"></div><div id="sr-live" class="sr-only" aria-live="polite"></div>
-<input type="file" id="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.oga,.aac,.opus,.webm" multiple hidden><input type="file" id="lrcfile" accept=".lrc,.txt" hidden><input type="file" id="wallfile" accept="image/*" hidden><input type="file" id="restore" accept=".json,application/json" hidden>
+<input type="file" id="file" accept="audio/*,.mp3,.wav,.flac,.m4a,.ogg,.oga,.aac,.opus,.webm" multiple hidden><input type="file" id="dirfile" webkitdirectory multiple hidden><input type="file" id="lrcfile" accept=".lrc,.txt" hidden><input type="file" id="wallfile" accept="image/*" hidden><input type="file" id="restore" accept=".json,application/json" hidden>
 <input type="file" id="logofile" accept="image/png,image/svg+xml,image/webp,image/jpeg" hidden><input type="file" id="adminrestore" accept=".json,application/json" hidden>
 <script src="config.js"></script><script type="module" src="js/app.js"></script>
 </body></html>

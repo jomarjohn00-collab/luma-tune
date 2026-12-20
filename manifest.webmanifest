@@ -48,8 +48,18 @@
    ]
   },
   {
-   "name": "Audio Studio",
-   "url": "./#studio",
+   "name": "Search",
+   "url": "./#search",
+   "icons": [
+    {
+     "src": "assets/icon-192.png",
+     "sizes": "192x192"
+    }
+   ]
+  },
+  {
+   "name": "Listening Stats",
+   "url": "./#stats",
    "icons": [
     {
      "src": "assets/icon-192.png",

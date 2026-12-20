@@ -5,3 +5,4 @@ tests/media/
 .env
 *.jks
 *.keystore
+shots/

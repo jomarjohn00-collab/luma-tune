@@ -1,0 +1,5 @@
+{
+ "version": "4.1.0",
+ "released": "2026-12-20",
+ "notes": "Liquid glass redesign, performance mode, Now Playing / lyrics / queue redesign, listening stats, ListenBrainz, backup validation, AOD mode."
+}

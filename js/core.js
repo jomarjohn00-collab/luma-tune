@@ -44,7 +44,8 @@ export function stampLine(lines, i, t) { // lines: [{t?,text}] ; returns new arr
   return lines.map((l, k) => k === i ? { ...l, t: Math.max(0, +t), words: undefined } : l);
 }
 
-/* ---------- ID3 (v2.2/2.3/2.4 text + cover, v1 fallback) ---------- */
+/* ---------- ID3 (v2.2/2.3/2.4 text + cover + genre + USLT lyrics, v1 fallback) ---------- */
+const GENRES = ['Blues', 'Classic Rock', 'Country', 'Dance', 'Disco', 'Funk', 'Grunge', 'Hip-Hop', 'Jazz', 'Metal', 'New Age', 'Oldies', 'Other', 'Pop', 'R&B', 'Rap', 'Reggae', 'Rock', 'Techno', 'Industrial', 'Alternative', 'Ska', 'Death Metal', 'Pranks', 'Soundtrack', 'Euro-Techno', 'Ambient', 'Trip-Hop', 'Vocal', 'Jazz+Funk', 'Fusion', 'Trance', 'Classical', 'Instrumental', 'Acid', 'House'];
 function decodeText(b, enc) {
   if (!b.length) return '';
   try {
@@ -65,8 +66,13 @@ export function parseID3(buf) {
       else if (ver === 4) fs = (b[p + 4] << 21) | (b[p + 5] << 14) | (b[p + 6] << 7) | b[p + 7];
       else fs = ((b[p + 4] << 24) | (b[p + 5] << 16) | (b[p + 6] << 8) | b[p + 7]) >>> 0;
       const body = b.subarray(p + hdr, p + hdr + fs); p += hdr + fs; if (fs <= 0 || !body.length) continue;
-      const map = { TIT2: 'title', TT2: 'title', TPE1: 'artist', TP1: 'artist', TALB: 'album', TAL: 'album', TYER: 'year', TYE: 'year', TDRC: 'year', TRCK: 'track', TRK: 'track' };
+      const map = { TIT2: 'title', TT2: 'title', TPE1: 'artist', TP1: 'artist', TALB: 'album', TAL: 'album', TYER: 'year', TYE: 'year', TDRC: 'year', TRCK: 'track', TRK: 'track', TCON: 'genre', TCO: 'genre' };
       if (map[id]) tags[map[id]] = decodeText(body.subarray(1), body[0]).replace(/\0/g, '').trim();
+      if (map[id] === 'genre') { const raw = tags.genre, num = /^\((\d+)\)/.exec(raw) || /^(\d+)$/.exec(raw); tags.genre = raw.replace(/^\(\d+\)/, '').trim() || (num && GENRES[+num[1]]) || raw; }
+      if ((id === 'USLT' || id === 'ULT') && !tags.lyrics && body.length > 5) { // unsynchronised lyrics: enc, lang(3), descriptor\0, text
+        const enc = body[0]; let i = 4; if (enc === 1 || enc === 2) { while (i + 1 < body.length && !(body[i] === 0 && body[i + 1] === 0)) i += 2; i += 2; } else { while (i < body.length && body[i] !== 0) i++; i++; }
+        const txt = decodeText(body.subarray(i), enc).replace(/\0/g, '').trim(); if (txt) tags.lyrics = txt.slice(0, 200000);
+      }
       else if ((id === 'APIC' || id === 'PIC') && !tags.cover) {
         const enc = body[0]; let i = 1, mime = 'image/jpeg';
         if (id === 'PIC') { i += 3; mime = 'image/' + String.fromCharCode(...body.subarray(1, 4)).toLowerCase().replace('jpg', 'jpeg'); }

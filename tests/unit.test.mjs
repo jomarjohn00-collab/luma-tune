@@ -1,4 +1,5 @@
 import test from 'node:test'; import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import * as c from '../js/core.js';
 test('LRC parse + roundtrip', () => {
   const l = c.parseLRC('[00:12.50]Hello\n[01:02.5][00:03]Multi\n[ar:x]\njunk');
@@ -33,7 +34,7 @@ test('search / stats / recommend / shuffle', () => {
 test('presets cover 10 bands', () => { for (const v of Object.values(c.EQ_PRESETS)) assert.equal(v.length, 10); });
 
 /* ===================== V4 ===================== */
-import { readFileSync } from 'node:fs';
+
 test('V4 enhanced LRC: word timestamps parsed only when present', () => {
   const l = c.parseLRC('[00:01.00]<00:01.00>Hel<00:01.40>lo <00:02.00>world\n[00:03.00]plain line');
   assert.equal(l.length, 2); assert.equal(l[0].text, 'Hello world'); assert.deepEqual(l[0].words.map(w => w.t), [1, 1.4, 2]);
@@ -128,12 +129,62 @@ test('V4 pitch shift handles chords (two tones keep their interval)', () => {
 test('V4 pitch shift is fast enough for real time (>= 10x on this machine, both frame sizes)', () => {
   for (const fr of [2048, 1024]) { const x = sine(440, SR * 4); const t0 = performance.now(); shift(5, x, fr); const ms = performance.now() - t0; assert.ok(4000 / ms >= 10, `frame ${fr}: ${(4000 / ms).toFixed(1)}x real time`); }
 });
-test('V4 package + app version are 4.0.0', () => {
-  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.0.0');
-  assert.match(readFileSync(new URL('../js/app.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.0\.0'/);
-  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.0\.0'/);
+test('package + app version are 4.1.0', () => {
+  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.1.0');
+  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.1\.0'/);
+  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.1\.0'/);
   assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'owner_email', 'jomarjohn00@gmail\.com'/);
 });
 test('V4 no secrets in frontend files', () => {
   for (const f of ['config.js', 'js/cloud.js', 'js/app.js', 'js/admin.js', 'index.html']) { const s = readFileSync(new URL('../' + f, import.meta.url), 'utf8'); assert.doesNotMatch(s, /service_role|sk-[A-Za-z0-9]{20,}|eyJhbGciOi[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{30,}/, f); }
+});
+
+/* ---------------- v4.1 ---------------- */
+import * as F from '../js/features.js';
+
+import { FIL } from '../js/i18n-fil.js';
+test('v4.1 version constant', () => { assert.equal(F.APP_VERSION, '4.1.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.1.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.1\.0/); });
+test('performance presets set every option and map to <html> classes', () => {
+  for (const n of ['battery', 'balanced', 'high']) { const p = F.applyPreset(n); assert.equal(F.presetOf(p), n); F.PERF_KEYS.forEach(k => assert.ok(k in p, k)); }
+  const bat = F.perfClasses(F.applyPreset('battery')); assert.ok(bat.includes('no-glass') && bat.includes('reduce-motion') && bat.includes('no-anim-bg') && bat.includes('perf-battery'));
+  const hi = F.perfClasses(F.applyPreset('high')); assert.ok(!hi.includes('no-glass') && !hi.includes('reduce-motion') && hi.includes('perf-high'));
+  assert.ok(F.perfClasses(F.applyPreset('high'), true).includes('reduce-motion'), 'prefers-reduced-motion is respected');
+  assert.equal(F.presetOf({ ...F.applyPreset('balanced'), blur: 3 }), 'custom'); assert.throws(() => F.applyPreset('nope'));
+});
+test('audio analysis: silence trim, loudness gain, tempo of a click track', () => {
+  const sr = 8000, x = new Float32Array(sr * 12); // 2 s silence, 8 s clicks at 120 BPM, 2 s silence
+  for (let b = 0; b < 16; b++) { const o = sr * 2 + Math.round(b * sr * .5); for (let i = 0; i < 400; i++) x[o + i] = Math.sin(i / 3) * .5 * (1 - i / 400); }
+  const a = F.analyzeSamples(x, sr); assert.ok(Math.abs(a.start - 2) < .1, 'start ' + a.start); assert.ok(a.end > 9.4 && a.end < 10.2, 'end ' + a.end); assert.ok(Math.abs(a.bpm - 120) <= 3, 'bpm ' + a.bpm);
+  assert.ok(a.gainDb > 0 && a.gainDb <= 9); assert.ok(a.energy >= 0 && a.energy <= 1); assert.equal(F.analyzeSamples(new Float32Array(10), sr), null);
+});
+test('moods: user tags win, genre keywords and energy estimates apply', () => {
+  const T = [{ key: 'a', genre: 'Dance', an: { energy: .8, bpm: 128 } }, { key: 'b', an: { energy: .15, bpm: 70 } }, { key: 'c', genre: '', an: null }];
+  assert.ok(F.moodsOf(T[0]).has('party') && F.moodsOf(T[0]).has('workout')); assert.ok(F.moodsOf(T[1]).has('sleep') && F.moodsOf(T[1]).has('relax'));
+  assert.equal(F.moodsOf(T[2]).size, 0); assert.deepEqual([...F.moodsOf(T[2], { c: ['focus'] })], ['focus']); assert.equal(F.tracksForMood(T, 'relax').length, 1);
+});
+test('quick picks, forgotten favourites, top 50, plays per day', () => {
+  const now = Date.UTC(2026, 11, 20, 12), D = 864e5; const T = 'abcdefgh'.split('').map((k, i) => ({ id: i, key: k, title: k, artist: 'X' + (i % 2), added: now - 90 * D, favorite: k === 'h' }));
+  const H = [...Array(5)].map((_, i) => ({ key: 'a', t: now - i * 1000, p: 60 })).concat([{ key: 'b', t: now - 40 * D, p: 30 }, { key: 'b', t: now - 41 * D }, { key: 'b', t: now - 42 * D }]);
+  const q = F.quickPicks(T, H, now, 6); assert.equal(q.length, 6); assert.equal(q[0].key, 'a'); assert.equal(new Set(q.map(x => x.id)).size, 6);
+  assert.deepEqual(F.forgottenFavorites(T, H, now).map(x => x.key).sort(), ['b', 'h']); assert.equal(F.topTracks(T, H)[0].key, 'a'); assert.equal(F.topArtists(T, H)[0].artist, 'X0');
+  const d = F.dailyPlays(H, 30, now); assert.equal(d.length, 30); assert.equal(d[29].plays, 5); assert.equal(F.totalListening(H), 330); assert.equal(F.fmtLong(10749), '2h 59m 9s');
+});
+test('similar songs (radio / infinite autoplay) and filters', () => {
+  const T = [{ id: 1, key: 'a', artist: 'A', album: 'X', genre: 'pop' }, { id: 2, key: 'b', artist: 'A', album: 'Y' }, { id: 3, key: 'c', artist: 'B', album: 'Z', genre: 'pop' }, { id: 4, key: 'd', artist: 'C', album: 'W' }];
+  const H = [{ key: 'c', t: 1 }, { key: 'c', t: 2 }];
+  assert.deepEqual(F.similarTracks(T[0], T, H, { n: 2 }).map(x => x.id), [2, 3]); assert.deepEqual(F.similarTracks(T[0], T, H, { filter: 'familiar' }).map(x => x.id), [3]);
+  assert.deepEqual(F.similarTracks(T[0], T, H, { filter: 'deep' }).map(x => x.id).sort(), [2, 4]); assert.deepEqual(F.similarTracks(T[0], T, H, { exclude: [2, 3] }).map(x => x.id), [4]);
+});
+test('dynamic colour + contrast', () => { const px = new Uint8ClampedArray(64 * 4); for (let i = 0; i < 64; i++) px.set(i < 48 ? [20, 160, 150, 255] : [10, 10, 10, 255], i * 4); const c = F.dominantColor(px); assert.match(c, /^#[0-9a-f]{6}$/); const n = parseInt(c.slice(1), 16); assert.ok((n & 255) > (n >> 16 & 255), 'teal-ish'); assert.equal(F.dominantColor(new Uint8ClampedArray(16)), null); assert.equal(F.onColor('#eab308'), '#111014'); assert.equal(F.onColor('#4c1d95'), '#ffffff'); });
+test('virtual window', () => { const w = F.virtualWindow(6400, 640, 64, 1000, 5); assert.deepEqual([w.start, w.end, w.top], [95, 115, 6080]); assert.equal(w.bottom, (1000 - 115) * 64); });
+test('backup validation', () => { assert.ok(F.validateBackup({ app: 'LUMA TUNE', v: 4, settings: {}, playlists: [{ id: 'p', keys: [] }], history: [{ k: 'a', t: 1 }] }).ok); assert.ok(!F.validateBackup({ v: 4 }).ok); assert.ok(!F.validateBackup({ app: 'LUMA TUNE', v: 4, playlists: [{}] }).ok); assert.ok(!F.validateBackup([]).ok); assert.ok(!F.validateBackup({ app: 'LUMA TUNE', v: 4, history: [{ t: 'x' }] }).ok); });
+test('ListenBrainz payloads follow the submit-listens API', () => { const tr = { title: 'APT', artist: 'Rosé', album: 'Rosie', duration: 170 }; const l = F.lbListen(tr, 1700000000123); assert.equal(l.listened_at, 1700000000); assert.equal(l.track_metadata.track_name, 'APT'); assert.equal(l.track_metadata.release_name, 'Rosie'); assert.equal(l.track_metadata.additional_info.duration_ms, 170000);
+  assert.ok(!('listened_at' in F.lbListen(tr))); assert.deepEqual(F.lbBody('single', [l]).listen_type, 'single'); assert.ok(F.shouldScrobble(85, 170) && !F.shouldScrobble(84, 170) && F.shouldScrobble(240, 900) && !F.shouldScrobble(20, 25)); });
+test('deep links', () => { assert.deepEqual(F.parseDeepLink('#song=abc-123'), { song: 'abc-123' }); assert.equal(F.parseDeepLink('#home'), null); assert.equal(F.parseDeepLink('#song=<x>'), null); });
+test('ID3 genre + USLT lyrics', () => { const txt = s => [0, ...Buffer.from(s, 'latin1')]; const uslt = [0, ...Buffer.from('eng'), 0, ...Buffer.from('Hello lyrics')];
+  const frames = [...frame('TIT2', txt('Song')), ...frame('TCON', txt('(13)')), ...frame('USLT', uslt)]; const n = frames.length; const t = c.parseID3(new Uint8Array([0x49, 0x44, 0x33, 3, 0, 0, (n >> 21) & 127, (n >> 14) & 127, (n >> 7) & 127, n & 127, ...frames])); assert.equal(t.genre, 'Pop'); assert.equal(t.lyrics, 'Hello lyrics'); });
+test('every new UI string has a Filipino translation', () => {
+  const src = ['../js/app.js'].map(f => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n'); const lits = [...src.matchAll(/\btt\('((?:[^'\\]|\\.)*)'/g)].map(m => m[1].replace(/\\'/g, "'"));
+  const extra = [...Object.values(F.MOOD_LABEL), 'Dark', 'Light', 'System']; const notes = [...src.matchAll(/const RELEASE_NOTES = \[(.*?)\];/g)][0][1].match(/'([^']+)'/g).map(s => s.slice(1, -1));
+  const missing = [...new Set([...lits, ...extra, ...notes])].filter(k => !(k in FIL)); assert.deepEqual(missing, []); assert.ok(lits.length > 300);
 });

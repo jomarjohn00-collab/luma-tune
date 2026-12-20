@@ -1,4 +1,4 @@
-// Stamps package.json "version" into the generated Capacitor Android project (versionName 4.0.0 -> versionCode 40000).
+// Stamps package.json "version" into the generated Capacitor Android project (versionName 4.1.0 -> versionCode 40100).
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 const v = JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version; const [a, b, c] = v.split(/[.-]/).map(Number);
 const code = a * 10000 + b * 100 + c; const f = new URL('../android/app/build.gradle', import.meta.url);

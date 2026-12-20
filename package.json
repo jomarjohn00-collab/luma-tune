@@ -1,20 +1,23 @@
 {
  "name": "luma-tune",
- "version": "4.0.0",
+ "version": "4.1.0",
  "private": true,
  "description": "LUMA TUNE \u2014 free offline music player (PWA + Android via Capacitor)",
  "scripts": {
-  "build:web": "rm -rf www && mkdir www && cp -r index.html config.js manifest.webmanifest sw.js css js assets PRIVACY.md TERMS.md www/ && touch www/.nojekyll",
+  "build:web": "rm -rf www && mkdir www && cp -r index.html config.js manifest.webmanifest sw.js version.json css js assets PRIVACY.md TERMS.md www/ && touch www/.nojekyll",
   "test": "node --test tests/unit.test.mjs",
   "test:e2e": "python3 tests/e2e.py",
   "test:sql": "python3 tests/sql/run_sql_tests.py",
   "media": "bash tests/make_media.sh",
   "serve": "python3 -m http.server 8000",
-  "android:prepare": "npm run build:web && ([ -d android ] || npx cap add android) && npx cap sync android && node scripts/android-version.mjs"
+  "android:prepare": "npm run build:web && ([ -d android ] || npx cap add android) && npx cap sync android && node scripts/android-version.mjs && node scripts/android-assets.mjs",
+  "android:release": "npm run android:prepare && cd android && ./gradlew assembleRelease --no-daemon"
  },
  "dependencies": {
   "@capacitor/android": "^6.1.2",
-  "@capacitor/core": "^6.1.2"
+  "@capacitor/core": "^6.1.2",
+  "@capacitor/app": "^6.0.1",
+  "@capacitor/status-bar": "^6.0.1"
  },
  "devDependencies": {
   "@capacitor/cli": "^6.1.2"

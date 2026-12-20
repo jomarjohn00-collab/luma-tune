@@ -70,10 +70,10 @@ insert into setting_defs values
  ('require_owner_mfa','owner',5,'bool')
 on conflict (key) do update set perm = excluded.perm, max_len = excluded.max_len, kind = excluded.kind;
 insert into app_settings(key, value) values ('app_name','LUMA TUNE'),('tagline','PLAY. DISCOVER. FEEL.'),('default_accent','#8b5cf6'),('default_theme','dark'),
- ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.0.0'),('release_notes',''),('maintenance_message',''),
+ ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.1.0'),('release_notes',''),('maintenance_message',''),
  ('ai_system_prompt',''),('ai_rate_per_min','10'),('ai_model',''),('support_email',''),('default_language','en'),('registration_message',''),('require_owner_mfa','false')
 on conflict (key) do nothing;
-update app_settings set value = '4.0.0' where key = 'app_version' and value in ('3.0.0', '');
+update app_settings set value = '4.1.0' where key = 'app_version' and value in ('3.0.0', '4.0.0', '');
 
 create table if not exists user_data (user_id uuid primary key references auth.users on delete cascade, data jsonb not null default '{}', updated_at timestamptz default now());
 create table if not exists admin_applications (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users on delete cascade, message text check (char_length(message) <= 1000), status text not null default 'pending' check (status in ('pending','approved','rejected')), reviewed_by uuid, reviewed_at timestamptz, created_at timestamptz default now());

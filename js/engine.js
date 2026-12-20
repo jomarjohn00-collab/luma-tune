@@ -2,8 +2,8 @@
 import { EQ_FREQS } from './core.js';
 export class Engine extends EventTarget {
   constructor() {
-    super(); this.decks = [new Audio(), new Audio()]; this.cur = 0; this.crossfade = 0; this.url = [null, null]; this.fading = false; this.speed = 1; this.keepPitch = true;
-    this.decks.forEach(a => { a.preload = 'auto'; a.crossOrigin = 'anonymous'; a.addEventListener('ended', () => { if (a === this.deck) this.emit('ended'); }); a.addEventListener('timeupdate', () => { if (a === this.deck) { this.emit('time'); this._maybeFade(); } }); a.addEventListener('play', () => a === this.deck && this.emit('state')); a.addEventListener('pause', () => a === this.deck && !this.fading && this.emit('state')); a.addEventListener('error', () => { if (a === this.deck && a.getAttribute('src')) this.emit('error', { code: a.error?.code || 0, message: a.error?.message || '' }); }); a.addEventListener('stalled', () => a === this.deck && this.emit('stalled')); });
+    super(); this.latencyHint = 'balanced'; this.unloadPitch = true; this.trim = [null, null]; this.preloaded = null; this.decks = [new Audio(), new Audio()]; this.cur = 0; this.crossfade = 0; this.url = [null, null]; this.fading = false; this.speed = 1; this.keepPitch = true;
+    this.decks.forEach(a => { a.preload = 'auto'; a.crossOrigin = 'anonymous'; a.addEventListener('ended', () => { if (a === this.deck) this.emit('ended'); }); a.addEventListener('timeupdate', () => { if (a === this.deck) { this.emit('time'); this._maybeFade(); this._trimEnd(); } }); a.addEventListener('play', () => a === this.deck && this.emit('state')); a.addEventListener('pause', () => a === this.deck && !this.fading && this.emit('state')); a.addEventListener('error', () => { if (a === this.deck && a.getAttribute('src')) this.emit('error', { code: a.error?.code || 0, message: a.error?.message || '' }); }); a.addEventListener('stalled', () => a === this.deck && this.emit('stalled')); });
     this.pitch = 0; this.pitchNode = null; this.pitchLite = false; this.balance = 0;
     // Recover the audio graph after device changes (headphones unplugged, Bluetooth switch) or the OS suspending the context.
     navigator.mediaDevices?.addEventListener?.('devicechange', () => { this.emit('devicechange'); if (this.ctx && this.ctx.state !== 'running' && !this.deck.paused) this.ctx.resume().catch(() => { }); });
@@ -13,7 +13,8 @@ export class Engine extends EventTarget {
   emit(n, d) { this.dispatchEvent(new CustomEvent(n, { detail: d })); }
   _init() {
     if (this.ctx) return; const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-    const c = this.ctx = new C(); this.deckGain = this.decks.map(a => { const s = c.createMediaElementSource(a), g = c.createGain(); s.connect(g); return g; });
+    let c; try { c = this.ctx = new C({ latencyHint: this.latencyHint }); } catch { c = this.ctx = new C(); }
+    this.norm = []; this.deckGain = this.decks.map((a, i) => { const s = c.createMediaElementSource(a), n = c.createGain(), g = c.createGain(); s.connect(n); n.connect(g); this.norm[i] = n; return g; });
     this.mix = c.createGain(); this.deckGain.forEach(g => g.connect(this.mix));
     // Vocal stage (permanent wiring; modes only flip gains). mid=(L+R)/2 ; side=(L-R)/2
     this.vmode = 'off'; this.stage = c.createGain(); this.dry = c.createGain(); this.mix.connect(this.dry); this.dry.connect(this.stage);
@@ -55,6 +56,7 @@ export class Engine extends EventTarget {
       } catch (e) { console.warn('pitch worklet failed', e); this.pitch = 0; this.emit('pitch-unsupported'); return false; }
     }
     if (this.pitchNode) this.pitchNode.parameters.get('semitones').setValueAtTime(this.pitch, this.ctx.currentTime);
+    if (this.pitch === 0 && this.unloadPitch && this.pitchNode) { try { this.pitchNode.disconnect(); this.pitchNode.port?.close?.(); } catch { } this.pitchNode = null; } // free the worklet while unused
     this._chain(); return true;
   }
   setBalance(v) { this._init(); this.balance = Math.max(-1, Math.min(1, +v || 0)); if (this.pan) this.pan.pan.value = this.balance; }
@@ -68,7 +70,7 @@ export class Engine extends EventTarget {
     this._init(); if (autoplay) await this.ctx?.resume?.(); const d = this.deck;
     if (this.url[this.cur]?.startsWith('blob:')) URL.revokeObjectURL(this.url[this.cur]);
     const u = typeof blobOrUrl === 'string' ? blobOrUrl : URL.createObjectURL(blobOrUrl); this.url[this.cur] = u;
-    d.src = u; this._applyRate(d); this.deckGain?.[this.cur] && (this.deckGain[this.cur].gain.value = 1); if (autoplay) await d.play().catch(e => { if (e?.name !== 'AbortError') this.emit('error', { code: -1, message: e?.message || String(e) }); });
+    this.preloaded = null; this.trim[this.cur] = null; d.src = u; this._applyRate(d); this.deckGain?.[this.cur] && (this.deckGain[this.cur].gain.cancelScheduledValues(0), this.deckGain[this.cur].gain.value = 1); if (autoplay) await d.play().catch(e => { if (e?.name === 'NotAllowedError') this.emit('blocked'); else if (e?.name !== 'AbortError') this.emit('error', { code: -1, message: e?.message || String(e) }); });
   }
   async crossTo(blobOrUrl) { // overlap next track over the current one
     if (!this.crossfade || this.deck.paused) return this.load(blobOrUrl);
@@ -77,9 +79,18 @@ export class Engine extends EventTarget {
     if (this.url[nu]?.startsWith('blob:')) URL.revokeObjectURL(this.url[nu]); this.url[nu] = u;
     const nd = this.decks[nu]; nd.src = u; this._applyRate(nd); this.deckGain[nu].gain.cancelScheduledValues(t); this.deckGain[nu].gain.setValueAtTime(0, t); this.deckGain[nu].gain.linearRampToValueAtTime(1, t + d);
     this.deckGain[old].gain.cancelScheduledValues(t); this.deckGain[old].gain.setValueAtTime(this.deckGain[old].gain.value, t); this.deckGain[old].gain.linearRampToValueAtTime(0, t + d);
-    this.cur = nu; await nd.play().catch(() => { }); setTimeout(() => { this.decks[old].pause(); this.fading = false; this.emit('state'); }, d * 1000 + 80);
+    this.preloaded = null; this.trim[nu] = null; this.cur = nu; await nd.play().catch(() => { }); setTimeout(() => { this.decks[old].pause(); this.fading = false; this.emit('state'); }, d * 1000 + 80);
   }
-  _maybeFade() { const d = this.deck; if (this.crossfade && d.duration && !this.fading && d.duration - d.currentTime < this.crossfade && !this._asked) { this._asked = true; this.emit('near-end'); } if (d.duration - d.currentTime > this.crossfade + 1) this._asked = false; }
+  // Gapless (where possible): the next file is loaded into the idle deck ahead of time and started the moment the current one ends.
+  preload(blobOrUrl, id) { if (this.fading) return; const nu = 1 - this.cur, nd = this.decks[nu]; const u = typeof blobOrUrl === 'string' ? blobOrUrl : URL.createObjectURL(blobOrUrl);
+    if (this.url[nu]?.startsWith('blob:')) URL.revokeObjectURL(this.url[nu]); this.url[nu] = u; nd.src = u; nd.preload = 'auto'; this._applyRate(nd); nd.load?.(); this.trim[nu] = null; this.preloaded = id; }
+  async playPreloaded() { this._init(); const old = this.cur, nu = 1 - old; this.decks[old].pause(); this.cur = nu; this.preloaded = null; if (this.deckGain) { this.deckGain[nu].gain.cancelScheduledValues(0); this.deckGain[nu].gain.value = 1; } await this.ctx?.resume?.(); await this.deck.play().catch(e => { if (e?.name === 'NotAllowedError') this.emit('blocked'); }); }
+  // Skip silence: trim points from analysis; seek past leading silence, end early on trailing silence.
+  setTrim(tr) { this.trim[this.cur] = tr && tr.end > tr.start ? tr : null; const d = this.deck; if (this.trim[this.cur] && this.trim[this.cur].start > .25 && d.currentTime < this.trim[this.cur].start) this.seek(this.trim[this.cur].start); }
+  get effEnd() { const t = this.trim[this.cur], d = this.deck.duration; return t && d && t.end < d - .4 ? t.end : d; }
+  _trimEnd() { const t = this.trim[this.cur], d = this.deck; if (!t || !d.duration || this.fading) return; if (t.end < d.duration - .4 && d.currentTime >= t.end && !d.paused) { this.trim[this.cur] = null; d.pause(); this.emit('ended'); } }
+  setTrackGain(db) { this._init(); if (this.norm) this.norm[this.cur].gain.value = Math.pow(10, (+db || 0) / 20); }
+  _maybeFade() { const d = this.deck, end = this.effEnd; if (this.crossfade && end && !this.fading && end - d.currentTime < this.crossfade && !this._asked) { this._asked = true; this.emit('near-end'); } if (end - d.currentTime > this.crossfade + 1) this._asked = false; }
   _applyRate(d) { d.playbackRate = this.speed; d.preservesPitch = d.mozPreservesPitch = d.webkitPreservesPitch = this.keepPitch; }
   setSpeed(v, keepPitch = true) { this.speed = v; this.keepPitch = keepPitch; this.decks.forEach(d => this._applyRate(d)); }
   setEq(i, g) { this._init(); if (this.eq) this.eq[i].gain.value = g; }
