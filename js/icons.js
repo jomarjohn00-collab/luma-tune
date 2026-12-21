@@ -40,6 +40,7 @@ const P = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
   perf: '<path d="M12 14l4-6"/><path d="M3.5 18a9 9 0 1 1 17 0z"/>',
   radio: '<circle cx="12" cy="12" r="2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>',
   plAdd: '<path d="M3 6h12M3 12h12M3 18h8M18 14v8M14 18h8"/>',
   pin: '<path d="M6 3h12v18l-6-4-6 4z"/>', pinFill: '<path d="M6 3h12v18l-6-4-6 4z" fill="currentColor"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',

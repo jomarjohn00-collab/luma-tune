@@ -146,6 +146,7 @@ import { FIL } from '../js/i18n-fil.js';
 test('v4.1 version constant', () => { assert.equal(F.APP_VERSION, '4.1.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.1.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.1\.0/); });
 test('performance presets set every option and map to <html> classes', () => {
   for (const n of ['battery', 'balanced', 'high']) { const p = F.applyPreset(n); assert.equal(F.presetOf(p), n); F.PERF_KEYS.forEach(k => assert.ok(k in p, k)); }
+  assert.equal(F.applyPreset('high').vizFps, 120);
   const bat = F.perfClasses(F.applyPreset('battery')); assert.ok(bat.includes('no-glass') && bat.includes('reduce-motion') && bat.includes('no-anim-bg') && bat.includes('perf-battery'));
   const hi = F.perfClasses(F.applyPreset('high')); assert.ok(!hi.includes('no-glass') && !hi.includes('reduce-motion') && hi.includes('perf-high'));
   assert.ok(F.perfClasses(F.applyPreset('high'), true).includes('reduce-motion'), 'prefers-reduced-motion is respected');

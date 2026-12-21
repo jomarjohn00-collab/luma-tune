@@ -1,1 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 160"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4a8ff"/><stop offset="1" stop-color="#7c3aed"/></linearGradient></defs><g transform="translate(10 10) scale(.28)" fill="none" stroke="url(#g)" stroke-width="34" stroke-linecap="round"><path d="M150 120v250M215 190v120M280 90v200M345 200v110M150 370h210M410 330v40"/></g><text x="150" y="88" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="64" font-weight="800" fill="#fff" letter-spacing="4">LUMA TUNE</text><text x="152" y="125" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="24" fill="#a78bfa" letter-spacing="3">PLAY. DISCOVER. FEEL.</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 160">
+  <defs>
+    <linearGradient id="luma" x1="12" y1="12" x2="116" y2="116" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#C4B5FD"/>
+      <stop offset=".52" stop-color="#A78BFA"/>
+      <stop offset="1" stop-color="#FB7185"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="20" y1="20" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#fff" stop-opacity=".16"/>
+      <stop offset="1" stop-color="#fff" stop-opacity=".015"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(12 16)">
+    <rect x="1" y="1" width="126" height="126" rx="38" fill="#100E17" stroke="url(#luma)" stroke-opacity=".62" stroke-width="2"/>
+    <rect x="2" y="2" width="124" height="124" rx="37" fill="url(#glass)"/>
+    <g stroke="url(#luma)" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M31 22v48c0 11 7 18 18 18h35" stroke-width="9"/>
+      <path d="M53 53v17M68 40v30M83 49v21" stroke="#fff" stroke-opacity=".92" stroke-width="7"/>
+    </g>
+    <circle cx="86" cy="88" r="4" fill="#FB7185"/>
+  </g>
+  <text x="166" y="83" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="58" font-weight="800" fill="#fff" letter-spacing="3">LUMA TUNE</text>
+  <text x="169" y="121" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="22" fill="#C4B5FD" letter-spacing="3">PLAY. DISCOVER. FEEL.</text>
+</svg>

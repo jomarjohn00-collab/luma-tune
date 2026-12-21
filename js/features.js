@@ -11,7 +11,7 @@ export const PERF_KEYS = ['glass', 'blur', 'reduceAnim', 'animBg', 'vizFps', 'ar
 export const PERF_PRESETS = {
   battery: { glass: false, blur: 0, reduceAnim: true, animBg: false, vizFps: 0, artQ: 'low', latency: 'playback', pitchUnload: true, virtualize: true, analyze: false },
   balanced: { glass: true, blur: 16, reduceAnim: false, animBg: true, vizFps: 30, artQ: 'med', latency: 'balanced', pitchUnload: true, virtualize: true, analyze: true },
-  high: { glass: true, blur: 26, reduceAnim: false, animBg: true, vizFps: 60, artQ: 'high', latency: 'interactive', pitchUnload: false, virtualize: false, analyze: true },
+  high: { glass: true, blur: 26, reduceAnim: false, animBg: true, vizFps: 120, artQ: 'high', latency: 'interactive', pitchUnload: false, virtualize: false, analyze: true },
 };
 export const ART_PX = { low: 160, med: 320, high: 640 };
 export function applyPreset(name) { const p = PERF_PRESETS[name]; if (!p) throw new Error('unknown preset ' + name); return { preset: name, ...p }; }
