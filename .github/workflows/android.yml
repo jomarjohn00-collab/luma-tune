@@ -20,8 +20,14 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+          YT_API_KEY: ${{ vars.YT_API_KEY }}
         run: |
-          if [ -n "$SUPABASE_URL" ]; then node -e 'require("fs").writeFileSync("config.js","window.LUMA_CONFIG = "+JSON.stringify({SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY,AI_FUNCTION:"ai-assistant"})+";\n")'; fi
+          node -e 'require("fs").writeFileSync("config.js","window.LUMA_CONFIG = "+JSON.stringify({SUPABASE_URL:process.env.SUPABASE_URL||"",SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY||"",AI_FUNCTION:"ai-assistant",YT_API_KEY:process.env.YT_API_KEY||""})+";\n")'
+      - name: YouTube shelves (reuses the live copy when fresh)
+        env:
+          YT_API_KEY: ${{ vars.YT_API_KEY }}
+          YT_REFERER: https://jomarjohn00-collab.github.io/luma-tune/
+        run: node scripts/yt-shelves.mjs yt-shelves.json || true
       - run: npm run build:web
       - name: Create / sync the Capacitor Android project
         run: |

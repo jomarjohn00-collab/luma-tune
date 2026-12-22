@@ -10,11 +10,19 @@ let sb = null;
 export async function initCloud() {
   if (TEST) return TEST; if (!cloudEnabled) return null; if (sb) return sb;
   const { createClient } = await import('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm');
-  sb = createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }); return sb;
+  // The Android app (Capacitor WebView) uses PKCE: Google sign-in runs in the system browser and returns a ?code= via the
+  // com.lumatune.app://auth-callback deep link, which the app exchanges for a session (the verifier stays in the app's storage).
+  sb = createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: !isNative(), flowType: isNative() ? 'pkce' : 'implicit' } }); return sb;
 }
 const need = () => { if (!sb) throw new Error('Cloud is not configured'); return sb; };
-const ok = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
-const redirect = () => location.origin + location.pathname; // works from a GitHub Pages sub-path (https://user.github.io/repo/)
+const ok = ({ data, error }) => { if (error) { const e = new Error(error.message); e.code = error.code || error.error_code || ''; e.status = error.status || 0; throw e; } return data; };
+export const isNative = () => !!window.Capacitor?.isNativePlatform?.();
+export const PAGES_URL = 'https://jomarjohn00-collab.github.io/luma-tune/';
+export const NATIVE_CALLBACK = 'com.lumatune.app://auth-callback';
+// Email links (confirm / reset / magic) must open a real web page: in the APK location.origin is https://localhost, which a phone's
+// browser cannot open, so the app sends them to the public Pages URL instead.
+const redirect = () => isNative() ? (C.PUBLIC_URL || PAGES_URL) : location.origin + location.pathname; // works from a GitHub Pages sub-path
+let provCache = null;
 const ROLES = ['system_admin', 'music_admin', 'community_admin', 'support_admin', 'moderator', 'analytics_viewer'];
 const real = {
   // ---- auth ----
@@ -24,7 +32,17 @@ const real = {
   signIn: (email, password) => need().auth.signInWithPassword({ email, password }).then(ok),
   reauth: (email, password) => need().auth.signInWithPassword({ email, password }).then(ok), // re-verifies the password for sensitive owner actions
   magic: email => need().auth.signInWithOtp({ email, options: { emailRedirectTo: redirect() } }).then(ok),
-  google: () => need().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: redirect() } }).then(ok),
+  // Which sign-in providers the project has switched on (public endpoint). Used to avoid sending users to Supabase's raw JSON error.
+  providers: async () => { if (provCache && Date.now() - provCache.t < 60000) return provCache.v; const r = await fetch(C.SUPABASE_URL + '/auth/v1/settings', { headers: { apikey: C.SUPABASE_ANON_KEY } }); if (!r.ok) throw new Error('Could not reach the sign-in server'); const j = await r.json(); provCache = { t: Date.now(), v: j.external || {} }; return provCache.v; },
+  google: async () => {
+    if (!isNative()) return ok(await need().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: location.origin + location.pathname } }));
+    // Google blocks OAuth in WebViews (disallowed_useragent): open the system browser / Custom Tab and come back via the deep link.
+    const d = ok(await need().auth.signInWithOAuth({ provider: 'google', options: { redirectTo: NATIVE_CALLBACK, skipBrowserRedirect: true } }));
+    const P = window.Capacitor?.Plugins; if (P?.Browser?.open) await P.Browser.open({ url: d.url, presentationStyle: 'popover' }); else if (P?.App?.openUrl) await P.App.openUrl({ url: d.url }); else window.open(d.url, '_system'); return d;
+  },
+  exchangeCode: async code => ok(await need().auth.exchangeCodeForSession(code)),
+  setSessionTokens: async (access_token, refresh_token) => ok(await need().auth.setSession({ access_token, refresh_token })),
+  resend: (email, type = 'signup') => need().auth.resend({ type, email, options: { emailRedirectTo: redirect() } }).then(ok),
   forgot: email => need().auth.resetPasswordForEmail(email, { redirectTo: redirect() }).then(ok),
   setPassword: p => need().auth.updateUser({ password: p }).then(ok),
   signOut: (all = false) => need().auth.signOut({ scope: all ? 'global' : 'local' }).then(ok),

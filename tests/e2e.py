@@ -73,12 +73,70 @@ window.LUMA_TEST_CLOUD = {
 
 def ev(pg, js): return pg.evaluate(js)
 
+# ---------------- v4.2.0 network mock: Audius, YouTube Data API + IFrame API, LRCLIB (no real network in tests) ----------------
+AUD = 'https://api.audius.co'
+def au_track(i, genre='Pop', title=None):
+    return {'id': f'T{i}', 'title': title or f'Audius Song {i}', 'user': {'name': f'Indie Artist {i % 3}'}, 'duration': 3, 'genre': genre, 'artwork': {'480x480': 'https://img.mock/a.png'},
+            'is_streamable': True, 'access': {'stream': True}, 'permalink': f'/indie/song-{i}', 'play_count': 10}
+FAKE_YT = r"""
+window.YT = { Player: function (el, o) { const host = typeof el === 'string' ? document.getElementById(el) : el; const f = document.createElement('iframe'); f.title = 'YouTube video player (test)'; f.src = 'about:blank'; host.replaceWith(f);
+  let t = 0, iv = null, dur = 200; const set = s => o.events.onStateChange && o.events.onStateChange({ data: s }); window.__ytVid = o.videoId;
+  this.playVideo = () => { clearInterval(iv); iv = setInterval(() => { t += .25; }, 250); set(1); }; this.pauseVideo = () => { clearInterval(iv); set(2); }; this.stopVideo = () => { clearInterval(iv); set(5); };
+  this.seekTo = s => { t = s; }; this.getCurrentTime = () => t; this.getDuration = () => dur; this.setVolume = v => { window.__ytVol = v; };
+  this.loadVideoById = v => { window.__ytVid = v; t = 0; this.playVideo(); }; this.cueVideoById = v => { window.__ytVid = v; t = 0; set(5); }; window.__ytEnd = () => { clearInterval(iv); set(0); };
+  setTimeout(() => { o.events.onReady && o.events.onReady(); if (o.playerVars && o.playerVars.autoplay) this.playVideo(); }, 30); } };
+window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();
+"""
+NET = {'calls': [], 'shelves': []}
+def install_net(ctx, yt_key='test-yt-key'):
+    mp3 = (MEDIA / 'a.mp3').read_bytes(); png = (MEDIA / 'cover.png').read_bytes()
+    cors = {'Access-Control-Allow-Origin': '*'}
+    def j(route, obj, status=200): route.fulfill(status=status, content_type='application/json', headers=cors, body=json.dumps(obj))
+    def audius(route):
+        u = route.request.url; NET['calls'].append(u); path = u.split('?')[0][len(AUD):]; q = dict(x.split('=', 1) for x in (u.split('?', 1)[1].split('&') if '?' in u else []) if '=' in x)
+        from urllib.parse import unquote_plus as uq
+        if path in ('', '/'): return j(route, {'data': [AUD]})
+        if path.endswith('/stream'): return route.fulfill(status=200, content_type='audio/mpeg', headers=cors, body=mp3)
+        if path == '/v1/tracks/trending': g = uq(q.get('genre', '')) or 'Pop'; return j(route, {'data': [au_track(i + abs(hash(g)) % 50 * 10, g) for i in range(8)]})
+        if path == '/v1/tracks/search': qq = uq(q.get('query', '')); return j(route, {'data': [au_track(900 + i, 'Holiday' if 'christmas' in qq else 'Pop', f'{qq.title()} Song {i}') for i in range(5)] + [dict(au_track(990), is_stream_gated=True)]})
+        if path == '/v1/playlists/search': return j(route, {'data': [{'id': 'PL1', 'playlist_name': 'Indie Christmas', 'track_count': 3, 'user': {'name': 'DJ Snow'}, 'artwork': {'480x480': 'https://img.mock/p.png'}}, {'id': 'PL0', 'playlist_name': 'Empty', 'track_count': 0, 'user': {'name': 'x'}}]})
+        if path.startswith('/v1/playlists/'): return j(route, {'data': [au_track(700 + i, 'Holiday', f'Carol {i}') for i in range(3)]})
+        if path == '/v1/users/search': return j(route, {'data': [{'id': 'U1', 'name': 'Indie Artist 1', 'handle': 'indie1', 'track_count': 2, 'follower_count': 5, 'profile_picture': {'150x150': 'https://img.mock/u.png'}}]})
+        if path.startswith('/v1/users/'): return j(route, {'data': [au_track(800 + i) for i in range(2)]})
+        return j(route, {'data': []})
+    def ytapi(route):
+        u = route.request.url; NET['calls'].append(u)
+        if NET.get('quota'): return j(route, {'error': {'code': 403, 'errors': [{'reason': 'quotaExceeded'}]}}, 403)
+        if '/search' in u: return j(route, {'items': [{'id': {'videoId': 'vid1'}}, {'id': {'videoId': 'vid2'}}]})
+        return j(route, {'items': [{'id': 'vid1', 'snippet': {'title': 'ROSÉ &amp; Bruno Mars - APT. (Official Music Video)', 'channelTitle': 'ROSÉ', 'thumbnails': {'high': {'url': 'https://img.mock/y.png'}}}, 'contentDetails': {'duration': 'PT3M20S'}, 'status': {'embeddable': True}},
+                                   {'id': 'vid2', 'snippet': {'title': 'Mariah Carey - All I Want for Christmas Is You (Official Video)', 'channelTitle': 'MariahCareyVEVO', 'thumbnails': {}}, 'contentDetails': {'duration': 'PT4M1S'}, 'status': {'embeddable': True}}]})
+    def shelves(route):
+        NET['shelves'].append(route.request.url)
+        lite = lambda i, t, c='Artist', d=200: {'i': i, 't': t, 'c': c, 'd': d}
+        two = [lite('vid1', 'ROSÉ & Bruno Mars - APT. (Official Music Video)', 'ROSÉ'), lite('vid2', 'Mariah Carey - All I Want for Christmas Is You (Official Video)', 'MariahCareyVEVO', 241)]
+        g = {x: [{'title': x.title() + ' right now', 'tracks': two}] for x in ['pop', 'rnb', 'rock', 'hiphop', 'electronic', 'lofi', 'acoustic', 'opm', 'christmas', 'chill', 'workout', 'party', 'sad', 'focus']}
+        return j(route, {'built': int(time.time() * 1000), 'charts': {'PH': two, 'KR': [lite('vidKR1', 'KR song one', 'K-Artist')]}, 'genres': g})
+    def lrclib(route):
+        u = route.request.url; NET['calls'].append(u)
+        if '/api/get' in u: return j(route, {'code': 404}, 404)
+        if 'APT' in u: return j(route, [{'duration': 200, 'syncedLyrics': '[00:00.10]Kissy face kissy face\n[00:01.00]Sent to your phone', 'plainLyrics': 'Kissy face'}])
+        return j(route, [])
+    ctx.route(AUD + '/**', audius); ctx.route(AUD, audius); ctx.route('https://youtube.googleapis.com/**', ytapi); ctx.route('https://lrclib.net/**', lrclib)
+    ctx.route('**/luma-tune/yt-shelves.json', shelves)
+    ctx.route('https://www.youtube.com/iframe_api', lambda r: r.fulfill(status=200, content_type='text/javascript', body=FAKE_YT))
+    ctx.route('https://img.mock/**', lambda r: r.fulfill(status=200, content_type='image/png', headers=cors, body=png))
+    ctx.route('https://i.ytimg.com/**', lambda r: r.fulfill(status=200, content_type='image/png', headers=cors, body=png))
+    ctx.route('**/luma-tune/config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body='window.LUMA_CONFIG={SUPABASE_URL:"",SUPABASE_ANON_KEY:"",AI_FUNCTION:"ai-assistant",YT_API_KEY:%s};' % json.dumps(yt_key)))
+
+
 with sync_playwright() as p:
     b = p.chromium.launch(args=['--autoplay-policy=no-user-gesture-required'])
+    _nc = b.new_context; b.new_context = lambda **kw: (lambda c: (install_net(c), c)[1])(_nc(**kw))  # every context gets the network mock
     ctx = b.new_context(viewport={'width': 412, 'height': 915}, accept_downloads=True); pg = ctx.new_page()
     shot = lambda n: (pg.wait_for_timeout(450), pg.evaluate("document.querySelector('#toast').classList.remove('show')"), pg.wait_for_timeout(300), pg.screenshot(path=str(SHOTS / f'{n}.png')))
     notfound = []
     pg.on('pageerror', lambda e: errs.append(str(e))); pg.on('console', lambda m: m.type == 'error' and errs.append(m.text))
+    NF = []; pg.on('response', lambda r: r.status == 404 and NF.append(r.url))
     pg.on('response', lambda r: r.status == 404 and notfound.append(r.url))
     pg.goto(BASE); pg.wait_for_selector('#app:not([hidden])'); pg.wait_for_timeout(900)
     # ---------------- V3 regression suite (kept) ----------------
@@ -88,7 +146,7 @@ with sync_playwright() as p:
     n = ev(pg, '__luma.S.tracks.length'); check('import 3 valid; skip random-bytes mp3, PNG-as-WAV, text file and duplicate', n == 3, n)
     check('import reports skipped damaged files', ev(pg, '__luma.S.lastImport.bad') == 3 and ev(pg, '__luma.S.lastImport.dup') == 1, ev(pg, '__luma.S.lastImport'))
     tr = ev(pg, '__luma.S.tracks.map(t=>[t.title,t.artist,!!t.cover])'); check('ID3 title/artist/cover parsed', ['Like That', 'Doja Cat', True] in tr, tr)
-    shot('home'); pg.click('#tabbar [data-v=library]'); pg.wait_for_timeout(300); check('library screen shows Liked / Offline / Cached / Local files / Top 50 tiles', pg.locator('.ltile').count() == 5); shot('library')
+    shot('home'); pg.click('#tabbar [data-v=library]'); pg.wait_for_timeout(300); lt = pg.inner_text('#view .chips[role=tablist]'); check('library tabs: Liked / Playlists / Downloads / History / Most played (+ Local files when imported)', all(x in lt for x in ['Liked', 'Playlists', 'Downloads', 'History', 'Most played', 'Local files']) and pg.locator('#view [data-a=lview][data-v=songs]').count() == 1, lt); shot('library')
     ev(pg, "__luma.go('library','songs')"); pg.wait_for_timeout(200); check('library lists songs', pg.locator('#view .t').count() == 3)
     pg.locator('#view .t').first.click(); pg.wait_for_timeout(1200)
     st = ev(pg, '({p:!__luma.eng.deck.paused,t:__luma.eng.deck.currentTime})'); check('playback starts', st['p'] and st['t'] > 0.3, st)
@@ -196,7 +254,7 @@ with sync_playwright() as p:
     if mic_modal: pg.click('[data-a=micbuttons]'); pg.wait_for_timeout(200); check('“use buttons instead” leads to the assistant', ev(pg, '__luma.S.page') == 'assistant')
     # ---------------- favorites, search, stats ----------------
     ev(pg, "__luma.go('library','songs')"); pg.wait_for_timeout(200); pg.locator('[data-a=fav]').first.click(); pg.wait_for_timeout(200); check('favorite toggles', ev(pg, '__luma.S.tracks.filter(t=>t.favorite).length') == 1)
-    ev(pg, "__luma.go('explore')"); pg.wait_for_timeout(200); check('Search: Explore tab shows Mood & Genres from the library', 'Mood & Genres' in pg.inner_text('#view') and pg.locator('.mgrid .mcard').count() >= 1); shot('search')
+    ev(pg, "__luma.go('explore')"); pg.wait_for_timeout(200); check('Search: Explore tab shows online Genres and Moods', 'Genres' in pg.inner_text('#view') and pg.locator('.mgrid .mcard').count() >= 8); shot('search')
     pg.fill('#q', 'doja'); pg.wait_for_timeout(300); check('library search finds the test song', pg.locator('#lib-res .t').count() == 1 and 'Like That' in pg.inner_text('#lib-res')); pg.press('#q', 'Enter'); pg.fill('#q', ''); pg.wait_for_timeout(200)
     pg.click('[data-a=stab][data-v=suggest]'); check('Suggestions tab lists recent searches', 'doja' in pg.inner_text('#view'))
     ev(pg, "__luma.go('stats')"); pg.wait_for_timeout(200); check('stats: hourly + weekday charts and extra tiles', pg.locator('.hist i').count() == 31 and 'Day streak' in pg.inner_text('#view'))
@@ -207,14 +265,14 @@ with sync_playwright() as p:
     pg.click('[data-a=ploffline]'); check('playlist can be marked offline', ev(pg, '__luma.S.playlists[0].offline') is True)
     # ---------------- settings: theme, accent, language, accessibility ----------------
     ev(pg, "__luma.go('settings')"); pg.wait_for_timeout(200); shot('settings')
-    check('Settings: profile card, 4 Essentials tiles, grouped rows incl. Performance mode', pg.locator('.pcard').count() == 1 and pg.locator('.etile').count() == 4 and pg.locator('.lrow[data-v=performance]').count() == 1 and 'Local Mode' in pg.inner_text('#view'))
+    check('Settings: profile card + ArchiveTune-style categories (Appearance, Player and audio, Lyrics, Content, Storage, Privacy, Integration, Performance, Backup, About)', pg.locator('.pcard2').count() == 1 and all(pg.locator(f'.orow[data-v={v}]').count() == 1 for v in ['appearance', 'player', 'lyrics', 'content', 'storage', 'privacy', 'integration', 'performance', 'backup', 'about']) and 'Local Mode' in pg.inner_text('#view') and pg.locator('.orow .oic').count() >= 10)
     ev(pg, "__luma.go('settings','appearance')"); pg.wait_for_timeout(200)
     pg.click('[data-a=theme][data-v=light]'); check('light theme', ev(pg, 'document.documentElement.dataset.theme') == 'light'); pg.click('[data-a=theme][data-v=dark]'); check('dark theme', ev(pg, 'document.documentElement.dataset.theme') == 'dark')
     pg.click('[data-a=theme][data-v=amoled]')
     pg.click('[data-a=accent][data-v="#ef4444"]'); check('accent applies', ev(pg, "getComputedStyle(document.documentElement).getPropertyValue('--ac').trim()") == '#ef4444')
     pg.evaluate("const s=document.querySelector('[data-set=glass]');s.value=40;s.dispatchEvent(new Event('input',{bubbles:true}))"); check('glass transparency setting', ev(pg, "document.documentElement.style.getPropertyValue('--glass-a')") == '0.40')
     ev(pg, "__luma.go('settings','content')"); pg.wait_for_timeout(200); pg.select_option('#langsel', 'fil'); pg.wait_for_timeout(200); check('Filipino UI language', 'Maghanap' in pg.inner_text('#tabbar') and ev(pg, 'document.documentElement.lang') == 'fil')
-    ev(pg, "__luma.go('settings')"); pg.wait_for_timeout(200); check('Filipino covers the new v4.1 settings', 'Mahahalaga' in pg.inner_text('#view') and 'Performance mode' in pg.inner_text('#view') and 'Pag-uugali' in pg.inner_text('#view'))
+    ev(pg, "__luma.go('settings')"); pg.wait_for_timeout(200); check('Filipino covers the new v4.2 settings', 'Player at audio' in pg.inner_text('#view') and 'Storage at privacy' in pg.inner_text('#view') and 'Content, wika at rehiyon' in pg.inner_text('#view'))
     ev(pg, "__luma.go('settings','content')"); pg.wait_for_timeout(200); pg.select_option('#langsel', 'en'); pg.wait_for_timeout(200); check('back to English', 'Search' in pg.inner_text('#tabbar'))
     ev(pg, "__luma.go('settings','appearance')"); pg.wait_for_timeout(200)
     pg.check('[data-tog=largeText]'); check('accessibility: larger text', ev(pg, "document.documentElement.classList.contains('large-text')")); pg.uncheck('[data-tog=largeText]')
@@ -225,7 +283,7 @@ with sync_playwright() as p:
     pg.click('#tabbar [data-v=home]'); a = ev(pg, '__luma.S.page'); pg.click('#tabbar [data-v=search]'); b2 = ev(pg, '__luma.S.page'); pg.click('#tabbar [data-v=library]'); c2 = ev(pg, '__luma.S.page'); pg.click('#more'); pg.click('#menu [data-v=settings]'); d2 = ev(pg, '__luma.S.page')
     check('navigation Home → Search → Library → Settings (via ⋯ menu)', [a, b2, c2, d2] == ['home', 'search', 'library', 'settings'], [a, b2, c2, d2])
     # ---------------- v4.1: performance mode ----------------
-    pg.click('.lrow[data-v=performance]'); pg.wait_for_timeout(200); cls = lambda: ev(pg, 'document.documentElement.className')
+    pg.click('.orow[data-v=performance]'); pg.wait_for_timeout(200); cls = lambda: ev(pg, 'document.documentElement.className')
     pg.click('[data-a=perfpreset][data-v=battery]'); pg.wait_for_timeout(200); c_b = cls(); bf = ev(pg, "getComputedStyle(document.querySelector('#tabbar')).backdropFilter"); an = ev(pg, "getComputedStyle(document.querySelector('#bgfx .b1')).animationName")
     check('Battery saver: <html> gets no-glass + reduce-motion + no-anim-bg, blur removed, background still', all(x in c_b for x in ['perf-battery', 'no-glass', 'reduce-motion', 'no-anim-bg']) and bf in ('none', '') and an == 'none', (c_b, bf, an))
     check('Battery saver flips the individual toggles too', not ev(pg, "document.querySelector('[data-opt=\"perf.glass\"]').checked") and ev(pg, "document.querySelector('[data-opt=\"perf.reduceAnim\"]').checked") and ev(pg, '__luma.eng.unloadPitch') is True)
@@ -239,9 +297,9 @@ with sync_playwright() as p:
     pg.evaluate("const r=document.querySelector('[data-opt=crossfade]');r.value=2;r.dispatchEvent(new Event('input',{bubbles:true}));r.dispatchEvent(new Event('change',{bubbles:true}))"); pg.wait_for_timeout(500)
     check('crossfade setting applies to the engine', ev(pg, '__luma.eng.crossfade') == 2 and '2 s' in pg.inner_text('[data-out=crossfade]'))
     # ---------------- v4.1: like a song -> Liked count ----------------
-    ev(pg, "__luma.go('library')"); pg.wait_for_timeout(200); n0 = int(pg.inner_text('#liked-count'))
+    n0 = ev(pg, '__luma.S.tracks.filter(t=>t.favorite).length')
     ev(pg, "__luma.go('library','songs')"); pg.wait_for_timeout(200); pg.locator('#view .t:has([data-a=fav][aria-pressed=false]) [data-a=fav]').first.click(); pg.wait_for_timeout(300)
-    ev(pg, "__luma.go('library')"); pg.wait_for_timeout(200); check('liking a song raises the Liked songs count', int(pg.inner_text('#liked-count')) == n0 + 1, (n0, pg.inner_text('#liked-count')))
+    ev(pg, "__luma.go('library')"); pg.wait_for_timeout(200); check('liking a song raises the Liked songs count (Liked tab lists it)', ev(pg, '__luma.S.tracks.filter(t=>t.favorite).length') == n0 + 1 and pg.locator('#view .list .t').count() == n0 + 1, n0)
     # ---------------- v4.1: song sheet, speed dial, AOD, deep link ----------------
     pg.click('#mini-meta'); pg.wait_for_timeout(400); pg.click('#player .pacts [data-a=songsheet]'); pg.wait_for_timeout(400)
     check('song sheet: now playing card, volume card, action grid, Go to rows', pg.locator('#sheet .npcard').count() == 1 and pg.locator('#sheet .volcard [data-set=vol]').count() == 1 and all(pg.locator(f'#sheet [data-a=sact][data-v={v}]').count() == 1 for v in ['radio', 'pl', 'pin', 'link', 'aod', 'artist', 'album', 'info'])); shot('songsheet')
@@ -253,26 +311,26 @@ with sync_playwright() as p:
     pg.click('#player [data-a=songsheet] >> nth=0'); pg.wait_for_timeout(300); check('Android back: closes the sheet first', ev(pg, '__luma.onBack()') == 'sheet' and pg.locator('#sheet').is_hidden())
     check('Android back: then the player', ev(pg, '__luma.onBack()') == 'player' and pg.locator('#player').is_hidden())
     ev(pg, "__luma.go('home')"); pg.wait_for_timeout(300); check('pinned song shows in Speed dial on Home', pg.locator('.dial .dtile').count() >= 1 and 'Speed dial' in pg.inner_text('#view'))
-    check('Home: mood chips, Quick picks carousel, Recently added', pg.locator('#view .chips .chip').count() == 7 and pg.locator('.carousel .qcard').count() >= 3 and 'Recently added' in pg.inner_text('#view'))
+    check('Home: 14 genre + mood chips, Quick picks and Recently played', pg.locator('#view .gchips .chip').count() == 14 and 'Quick picks' in pg.inner_text('#view') and 'Recently played' in pg.inner_text('#view'), pg.locator('#view .gchips .chip').count())
     other = ev(pg, "__luma.S.tracks.find(t=>t.id!==__luma.S.queue[__luma.S.qi].id).id"); ev(pg, f"location.hash='#song={other}'"); pg.wait_for_timeout(1000)
     check('opening a #song= deep link plays that song', ev(pg, '__luma.S.queue[__luma.S.qi].id') == other and pg.locator('#player').is_visible()); ev(pg, '__luma.onBack()')
-    pg.click('[data-a=mood][data-v=focus]'); pg.wait_for_timeout(200); check('mood chip filters the library (analysed or user-tagged)', ev(pg, '__luma.S.mood') == 'focus' and ('Focus' in pg.inner_text('#view')))
-    pg.click('[data-a=mood][data-v=focus]')
+    pg.click('.gchip[data-v=focus]'); pg.wait_for_timeout(300); check('mood chip opens its own page of shelves (genre page)', ev(pg, '__luma.S.page') == 'genre' and ev(pg, '__luma.S.gid') == 'focus' and 'Focus' in pg.inner_text('#view') and pg.locator('#view .ghero').count() == 1)
+    check('Android back from a genre page goes Home', ev(pg, '__luma.onBack()') == 'genre' and ev(pg, '__luma.S.page') == 'home')
     # ---------------- v4.1: behaviour / storage / updates / developer ----------------
     ev(pg, "__luma.go('settings','behavior')"); pg.wait_for_timeout(200); pg.check('#incog'); h0 = ev(pg, '__luma.S.history.length'); ev(pg, "__luma.go('library','songs')"); pg.locator('#view .t').first.click(); pg.wait_for_timeout(600)
     check('incognito session records no history', ev(pg, '__luma.S.history.length') == h0 and ev(pg, '__luma.S.incognito')); ev(pg, '__luma.S.incognito=false')
     ev(pg, "__luma.go('settings','storage')"); pg.wait_for_timeout(1200); check('storage page shows usage (navigator.storage.estimate) and cache size', 'used of' in pg.inner_text('#stor') and 'MB' in pg.inner_text('#cache-used'), pg.inner_text('#cache-used'))
     pg.click('[data-a=clearcache]'); pg.wait_for_timeout(300); check('clear cache empties the analysis/artwork cache', ev(pg, '__luma.S.cacheKeys.size') == 0)
-    ev(pg, "__luma.go('settings','updates')"); pg.wait_for_timeout(200); check('Updates shows the 4.1.0 badge', '4.1.0' in pg.inner_text('#view')); pg.click('[data-a=checkupdate]'); pg.wait_for_timeout(1500); check('check for update reads version.json via the service worker', 'latest version (4.1.0)' in pg.inner_text('#upd-msg'), pg.inner_text('#upd-msg'))
+    ev(pg, "__luma.go('settings','updates')"); pg.wait_for_timeout(200); check('Updates shows the 4.2.0 badge', '4.2.0' in pg.inner_text('#view')); pg.click('[data-a=checkupdate]'); pg.wait_for_timeout(1500); check('check for update reads version.json via the service worker', 'latest version (4.2.0)' in pg.inner_text('#upd-msg'), pg.inner_text('#upd-msg'))
     ev(pg, "__luma.go('settings','developer')"); pg.wait_for_timeout(200); pg.check('[data-opt="dev.fps"]'); pg.wait_for_timeout(800); check('developer FPS meter + audio context state', pg.locator('#fps').is_visible() and 'fps' in pg.inner_text('#fps') and pg.inner_text('#dev-ctx') in ('running', 'suspended')); pg.uncheck('[data-opt="dev.fps"]')
     with pg.expect_download() as dd: pg.click('[data-a=debuglog]')
-    dlog = json.loads(Path(dd.value.path()).read_text()); check('debug log export (no ListenBrainz token)', dlog['version'] == '4.1.0' and 'lb' not in dlog['settings'])
+    dlog = json.loads(Path(dd.value.path()).read_text()); check('debug log export (no ListenBrainz token)', dlog['version'] == '4.2.0' and 'lb' not in dlog['settings'])
     ev(pg, "__luma.go('settings','integration')"); pg.wait_for_timeout(200); check('ListenBrainz settings present with token field', pg.locator('#lbtoken').count() == 1 and 'ListenBrainz' in pg.inner_text('#view'))
     ev(pg, "__luma.go('settings','appearance')"); pg.wait_for_timeout(200)
     # ---------------- backup / restore ----------------
     ev(pg, "__luma.go('settings','backup')"); pg.wait_for_timeout(200)
     with pg.expect_download() as d: pg.click('#view [data-a=backup]')
-    bkpath = d.value.path(); bk = json.loads(Path(bkpath).read_text()); check('backup export (v4 format, no audio, no token)', bk.get('v') == 4 and 'playlists' in bk and 'blob' not in json.dumps(bk) and 'lb' not in bk['settings'] and bk.get('version') == '4.1.0')
+    bkpath = d.value.path(); bk = json.loads(Path(bkpath).read_text()); check('backup export (v4 format, no audio, no token)', bk.get('v') == 4 and 'playlists' in bk and 'blob' not in json.dumps(bk) and 'lb' not in bk['settings'] and bk.get('version') == '4.2.0')
     snap = ev(pg, '({pl: __luma.S.playlists.length, likes: __luma.S.tracks.filter(t=>t.favorite).length, h: __luma.S.history.length, pins: __luma.S.set.pins.length})')
     ev(pg, "(()=>{const S=__luma.S; S.playlists=[]; S.tracks.forEach(t=>{t.favorite=false;t.favTs=1}); S.history=[]; S.set.pins=[];})()")
     bad = Path(tempfile.mkdtemp()) / 'bad.json'; bad.write_text('{"hello": 1}'); pg.set_input_files('#restore', str(bad)); pg.wait_for_timeout(400)
@@ -316,8 +374,127 @@ with sync_playwright() as p:
         check('axe-core: no serious/critical accessibility violations on 9 main pages', not bad_a11y, bad_a11y)
     except Exception as e:
         print('   axe-core scan skipped:', str(e)[:80])
-    bad404 = [u for u in notfound if 'favicon' not in u]; check('no 404s for app files from the sub-path', not bad404, bad404)
+    bad404 = [u for u in notfound if 'favicon' not in u and u.startswith(BASE)]; check('no 404s for app files from the sub-path', not bad404, bad404)
     ctx.close()
+
+    # ---------------- v4.2.0 online-first suite (mocked Audius / YouTube / LRCLIB) ----------------
+    octx = b.new_context(viewport={'width': 412, 'height': 915}); op = octx.new_page(); oerr = []
+    op.on('pageerror', lambda e: oerr.append(str(e)))
+    op.goto(BASE); op.wait_for_selector('#app:not([hidden])'); op.wait_for_timeout(600)
+    check('onboarding is online-first (no import button)', op.locator('#modal [data-a=onb]').count() == 0 and op.locator('#modal [data-a=onb2]').count() == 1)
+    op.click('[data-a=onb2]'); op.wait_for_timeout(1500)
+    home = op.inner_text('#view')
+    check('Home has no "Add your music" / "Import a folder"', 'Import a folder' not in home and 'Add your music' not in home, home[:200])
+    SEASON = time.localtime().tm_mon in (10, 11, 12, 1)
+    NET['calls'].clear()  # count only this suite's network calls
+    check('Home (YouTube first): Quick picks, Trending, genre shelves and the Audius download shelf', op.locator('#h-quick .t').count() > 0 and op.locator('#h-trend .tile').count() > 0 and op.locator('#h-g-rnb .tile').count() > 0 and op.locator('#h-au .tile').count() > 0 and (not SEASON or op.locator('#h-xmas .tile').count() > 0), home[:300])
+    check('Home order: Quick picks before Trending before the Audius shelf', ev(op, "(()=>{const ids=[...document.querySelectorAll('#view section.sec')].map(s=>s.id);return ids.indexOf('h-quick')<ids.indexOf('h-trend')&&ids.indexOf('h-trend')<ids.indexOf('h-au')})()"))
+    check('Home shelves come from yt-shelves.json: 0 YouTube search calls on Home', not any('/youtube/v3/search' in u for u in NET['calls']) and any('yt-shelves.json' in u for u in NET['shelves']))
+    check('Quick picks are YouTube songs, the download shelf is Audius', op.locator('#h-quick .srct.yt').count() > 0 and op.locator('#h-au .srct.au').count() > 0)
+    check('14 genre + mood chips on Home', op.locator('#view .gchips .gchip').count() == 14 and all(x in op.inner_text('#view .gchips') for x in ['Pop', 'R&B/Soul', 'Rock', 'Hip-Hop', 'Electronic', 'Lo-Fi', 'Acoustic', 'OPM', 'Christmas', 'Chill', 'Workout', 'Party', 'Sad', 'Focus']))
+    op.screenshot(path=str(SHOTS / 'v42-home.png'))
+    op.click('#view .gchips [data-v=rnb]'); op.wait_for_timeout(1500)
+    check('genre chip opens a page of shelves: YouTube shelves + Audius full songs', ev(op, '__luma.S.page') == 'genre' and op.locator('#g-yt .t, #g-yt .tile').count() > 0 and op.locator('#g-au .t').count() >= 8 and op.locator('#g-au [data-a=dl]').count() >= 8, op.inner_text('#view')[:300])
+    check('genre page asks Audius with the exact genre name', any('genre=R%26B%2FSoul' in u for u in NET['calls']))
+    op.click('#g-au [data-a=playctx]'); op.wait_for_timeout(1500)
+    st = ev(op, '({p:!__luma.eng.deck.paused,src:__luma.eng.deck.getAttribute("src"),t:__luma.eng.deck.currentTime,yt:__luma.eng.isYT})')
+    check('Audius track streams full length through the audio engine', st['p'] and '/v1/tracks/' in st['src'] and 'app_name=LUMATUNE' in st['src'] and not st['yt'], st)
+    check('played online song joins the library (metadata persisted)', ev(op, "__luma.S.tracks.some(t=>t.source==='audius')"))
+    op.click('#view .gchips [data-v=opm]'); op.wait_for_timeout(1200)
+    check('OPM (no Audius genre) searches Audius for "opm"', ev(op, '__luma.S.gid') == 'opm' and any('/v1/tracks/search' in u and 'query=opm' in u for u in NET['calls']))
+    # search: YouTube first, run on Enter, cached
+    op.click('#tabbar [data-v=search]'); op.wait_for_timeout(300)
+    check('Explore lists 7 genres + 7 moods', op.locator('#sidle .mcard').count() == 14)
+    op.fill('#q', 'apt'); op.wait_for_timeout(1400)
+    check('typing does not spend YouTube quota (search runs on Enter)', not any('/youtube/v3/search' in u for u in NET['calls']) and op.locator('#s-yt [data-a=ytsearch]').count() == 1)
+    op.press('#q', 'Enter'); op.wait_for_timeout(1500)
+    order = ev(op, "[...document.querySelectorAll('#on-res > section')].map(s=>s.id)")
+    check('Search: YouTube Music first (Top result card), then Audius full songs, artists, playlists', order[:2] == ['s-yt', 's-au'] and op.locator('#s-yt .topres').count() == 1 and 'Artists' in op.inner_text('#on-res') and 'Playlists' in op.inner_text('#on-res'), order)
+    n_search = sum('/youtube/v3/search' in u for u in NET['calls'])
+    op.fill('#q', 'ap'); op.wait_for_timeout(300); op.fill('#q', 'apt'); op.press('#q', 'Enter'); op.wait_for_timeout(1200)
+    check('the same YouTube search is served from the 24 h cache', sum('/youtube/v3/search' in u for u in NET['calls']) == n_search == 1 and op.locator('#s-yt .topres').count() == 1, n_search)
+    check('no iTunes previews anywhere', 'iTunes' not in op.inner_text('#view') and '30 s' not in op.inner_text('#view'))
+    check('gated Audius tracks are filtered out', op.locator('[data-c=sau].t').count() == 5)
+    check('YouTube titles are cleaned', 'APT.' in op.inner_text('#s-yt') and 'Official Music Video' not in op.inner_text('#s-yt'))
+    check('YouTube rows: download disabled; Audius rows: download button', op.locator('#s-yt [data-a=dl]').count() == 0 and op.locator('#s-yt .dloff[disabled]').count() >= 1 and op.locator('#s-au [data-a=dl]').count() == 5)
+    op.click('#s-yt .topres [data-a=play]'); op.wait_for_timeout(1500)
+    st = ev(op, '({yt:__luma.eng.isYT,p:!__luma.eng.deck.paused,vid:window.__ytVid,box:!document.querySelector("#ytbox").hidden,r:(b=>[b.width,b.height])(document.querySelector("#ytbox").getBoundingClientRect())})')
+    check('YouTube song plays in the official IFrame player (visible, >=200x200)', st['yt'] and st['p'] and st['vid'] == 'vid1' and st['box'] and st['r'][0] >= 200 and st['r'][1] >= 200, st)
+    op.wait_for_timeout(800)
+    check('YouTube lyrics load automatically from LRCLIB with the cleaned title + duration and are synced', ev(op, "(__luma.S.queue[__luma.S.qi].lyrics||'').startsWith('[00:00.10]')") and any('lrclib.net/api/get?track_name=APT.' in u and 'duration=200' in u for u in NET['calls']))
+    op.click('#mini-meta'); op.wait_for_timeout(600)
+    r = ev(op, '(b=>[b.width,b.height,document.querySelector("#ytbox").className])(document.querySelector("#ytbox").getBoundingClientRect())')
+    check('Now Playing shows the YouTube player as the artwork area', 'inplayer' in r[2] and r[0] >= 200 and r[1] >= 200 and op.locator('#player .ytnote').count() == 1, r)
+    op.screenshot(path=str(SHOTS / 'v42-nowplaying-yt.png'))
+    op.click('#player [data-a=ptab][data-v=lyrics]'); op.wait_for_timeout(900)
+    check('lyrics view: synced line highlighted while the YouTube player runs, other lines blurred', op.locator('#lyr p.on').count() == 1 and op.locator('#player .ytslot').count() == 1 and op.locator('#lyr.blur').count() == 1)
+    op.click('#player [data-a=pause], #pp'); op.wait_for_timeout(300); check('pause controls the YouTube player', ev(op, '__luma.eng.deck.paused'))
+    ev(op, '__luma.eng.seek(42)'); check('seek controls the YouTube player', abs(ev(op, '__luma.eng.deck.currentTime') - 42) < 1)
+    # mixed queue: YouTube -> Audius
+    ev(op, "__luma.S.queue.splice(__luma.S.qi+1,0,__luma.S.tracks.find(t=>t.source==='audius'))"); ev(op, 'window.__ytEnd()'); op.wait_for_timeout(1500)
+    st = ev(op, '({yt:__luma.eng.isYT,p:!__luma.eng.deck.paused,src:__luma.eng.deck.getAttribute("src")})')
+    check('mixed queue: when the YouTube song ends, the next Audius song plays in the audio engine', not st['yt'] and st['p'] and '/v1/tracks/' in (st['src'] or ''), st)
+    check('YouTube player hides (and stops) when an Audius song plays', ev(op, "document.querySelector('#ytbox').hidden") and ev(op, '__luma.eng.yt.vid') is None)
+    op.keyboard.press('Escape'); op.wait_for_timeout(300)
+    # downloads (Local Mode deployment = no accounts, downloads allowed)
+    op.locator('#s-au [data-a=dl]').first.click(); op.wait_for_timeout(1500)
+    d = ev(op, "__luma.S.tracks.filter(t=>t.source==='audius'&&t.blob).map(t=>[t.title,t.size])")
+    check('Download saves the full Audius audio into IndexedDB', len(d) == 1 and d[0][1] > 10000, d)
+    check('Downloaded badge shown', op.locator('#s-au .dlb').count() == 1)
+    ev(op, "__luma.go('library','downloads')"); op.wait_for_timeout(300); check('Library > Downloads lists it', op.locator('#view .t').count() == 1)
+    octx.set_offline(True); op.wait_for_timeout(300); op.locator('#view .t').first.click(); op.wait_for_timeout(1200)
+    check('downloaded song plays OFFLINE from a blob', not ev(op, '__luma.eng.deck.paused') and ev(op, "__luma.eng.deck.getAttribute('src')").startswith('blob:'))
+    ev(op, "__luma.go('home')"); op.wait_for_timeout(300); check('offline Home shows a graceful message + Downloads', 'You are offline' in op.inner_text('#view') and 'Downloads' in op.inner_text('#view'))
+    octx.set_offline(False); op.wait_for_timeout(300)
+    ev(op, "__luma.openSongSheet(__luma.S.tracks.find(t=>t.blob))"); op.wait_for_timeout(300); check('song sheet offers Remove download (prominent)', op.locator('#sheet .dlbig.done[data-v=undl]').count() == 1)
+    op.click('#sheet [data-v=undl]'); op.wait_for_timeout(400); check('remove download frees the audio', ev(op, "!__luma.S.tracks.some(t=>t.blob)"))
+    ev(op, "__luma.openSongSheet(__luma.S.tracks.find(t=>t.source==='audius'))"); op.wait_for_timeout(300); check('Audius song sheet: big Download button first', op.locator('#sheet .dlbig[data-v=dl]').count() == 1)
+    op.keyboard.press('Escape'); op.wait_for_timeout(200)
+    ev(op, "__luma.openSongSheet(__luma.S.tracks.find(t=>t.source==='youtube'))"); op.wait_for_timeout(300)
+    check('YouTube song sheet: download disabled with a short note + Look for it on Audius', op.locator('#sheet .dlbig.off').count() == 1 and 'YouTube does not allow downloads' in op.inner_text('#sheet') and op.locator('#sheet [data-a=aufind]').count() == 1)
+    op.keyboard.press('Escape'); ev(op, "__luma.go('library')"); op.wait_for_timeout(300)
+    lt = op.inner_text('#view .chips[role=tablist]'); check('Library tabs: Liked, Playlists, Downloads, History, Most played', all(x in lt for x in ['Liked', 'Playlists', 'Downloads', 'History', 'Most played']), lt)
+    ev(op, "__luma.go('settings','player')"); op.wait_for_timeout(300)
+    check('Player and audio: queue, audio, misc and sleep timer options with icons', all(pg_ in op.inner_text('#view') for pg_ in ['Persistent queue', 'Permanent shuffle mode', 'Auto skip to next song when error occurs', 'Crossfade', 'Audio normalization', 'Skip silence', 'Pause when device volume is 0', 'Auto download on like', 'Finish current song', 'Fade out']) and op.locator('#view .orow .oic').count() >= 15)
+    check('no dead toggles (Discord, Spotify, Last.fm, USB DAC, audio offload)', not any(x in op.inner_text('#view') for x in ['Discord', 'Spotify', 'USB DAC', 'Audio offload']))
+    op.uncheck('[data-opt=skipOnErr]'); check('auto-skip-on-error toggle saves', ev(op, '__luma.S.set.skipOnErr') is False); op.check('[data-opt=skipOnErr]')
+    ev(op, "__luma.go('settings','content')"); op.wait_for_timeout(300); op.select_option('[data-opt=region]', 'KR'); op.wait_for_timeout(200)
+    ev(op, "__luma.go('home')"); op.wait_for_timeout(1200); check('region setting changes the Trending shelf', 'South Korea' in op.inner_text('#h-trend') and 'KR song' in op.inner_text('#h-trend'), op.inner_text('#h-trend')[:120])
+    ev(op, "__luma.S.set.region='PH'")
+    # sleep timer: sheet with chips + fade-out / finish-song toggles
+    ev(op, "__luma.go('home')"); op.wait_for_timeout(200); op.locator('#h-au .tile').first.click(); op.wait_for_timeout(900); op.click('#mini-meta'); op.wait_for_timeout(400)
+    op.click('#player [data-a=sleepmenu]'); op.wait_for_timeout(300)
+    check('sleep timer sheet: minutes dial, chips, finish-song + fade-out toggles, Start', op.locator('#sheet .sdial').count() == 1 and op.locator('#sheet [data-a=sleepsel]').count() >= 8 and op.locator('#sheet [data-opt=sleepFinish]').count() == 1 and op.locator('#sheet [data-opt=sleepFade]').count() == 1)
+    op.click('#sheet [data-a=sleepsel][data-v="15"]'); op.click('#sheet [data-a=sleepstart]'); op.wait_for_timeout(200)
+    check('sleep timer starts (15 min)', isinstance(ev(op, '__luma.S.sleep'), (int, float)) and abs(ev(op, '(__luma.S.sleep-Date.now())/60000') - 15) < 0.2)
+    op.click('#player [data-a=sleepmenu]'); op.wait_for_timeout(200); op.click('#sheet [data-a=sleepcancel]'); op.wait_for_timeout(200); check('sleep timer can be turned off', ev(op, '__luma.S.sleep') is None)
+    op.keyboard.press('Escape'); op.wait_for_timeout(200)
+    # quota: a 403 quotaExceeded is handled kindly and stops further calls
+    NET['quota'] = True; ev(op, "__luma.go('search')"); op.wait_for_timeout(200); op.fill('#q', 'new song'); op.press('#q', 'Enter'); op.wait_for_timeout(1200)
+    check('YouTube quota exhausted: friendly message, Audius results still shown', 'daily limit' in op.inner_text('#s-yt') and op.locator('[data-c=sau].t').count() >= 1, op.inner_text('#on-res')[:200])
+    NET['quota'] = False
+    check('online suite: no page errors', not oerr, oerr[:3])
+    octx.close()
+    # signed-out cloud deployment: download asks to sign in; auth errors are friendly; Google disabled is handled
+    sctx = b.new_context(viewport={'width': 412, 'height': 915})
+    sctx.add_init_script("""window.__calls=[];window.LUMA_TEST_CLOUD={session:async()=>null,onAuth:()=>({}),settings:async()=>({}),flags:async()=>[],announcements:async()=>[{id:'a1',title:'Merry Christmas from LUMA TUNE',body:'Enjoy the new Christmas shelf',kind:'info',pinned:false,publish_at:new Date(Date.now()-1000).toISOString()}],curated:async()=>[],
+      providers:async()=>({google:false,email:true}),google:async()=>{window.__calls.push('google')},signIn:async()=>{const e=new Error('Invalid login credentials');e.code='invalid_credentials';throw e},
+      signUp:async(e,p)=>({user:{id:'u1',email:e,identities:[{}]},session:{user:{id:'u1',email:e}}}),resend:async()=>{const e=new Error('email rate limit exceeded');e.code='over_email_send_rate_limit';throw e},reportAuthEvent:async()=>{},profile:async()=>({role:'user'}),recordDevice:async()=>({}),perms:async()=>[],notifications:async()=>[],pull:async()=>({data:{}}),pushSafe:async()=>({conflict:false})};""")
+    sp = sctx.new_page(); sp.goto(BASE); sp.wait_for_selector('#app:not([hidden])'); sp.wait_for_timeout(1200)
+    if sp.locator('[data-a=onb2]').count(): sp.click('[data-a=onb2]')
+    sp.wait_for_timeout(600); check('announcements appear on Home', 'Merry Christmas from LUMA TUNE' in sp.inner_text('#view'))
+    sp.locator('#h-g-pop [data-a=play]').first.wait_for(timeout=5000); ev(sp, "__luma.go('search')"); sp.fill('#q', 'christmas'); sp.wait_for_timeout(1500)
+    sp.locator('#s-au [data-a=dl]').first.click(); sp.wait_for_timeout(300)
+    check('signed-out download shows a sign-in prompt (no download)', 'Sign in to download' in sp.inner_text('#modal') and ev(sp, "!__luma.S.tracks.some(t=>t.blob)"))
+    sp.click('#modal [data-a=auth]'); sp.wait_for_timeout(300); sp.click('#modal [data-a=google]'); sp.wait_for_timeout(400)
+    check('Google disabled: friendly message, no redirect to raw JSON', 'isn’t available yet' in sp.inner_text('#auth-msg') and ev(sp, "!window.__calls.includes('google')"))
+    sp.fill('#em', 'someone@example.com'); sp.fill('#pw', 'wrongpassword'); sp.click('#modal [data-a=signin]'); sp.wait_for_timeout(400)
+    check('invalid credentials: helpful message with Resend + Forgot buttons', 'Wrong email or password' in sp.inner_text('#auth-msg') and sp.locator('#auth-msg [data-a=resend]').count() == 1 and sp.locator('#auth-msg [data-a=forgot]').count() == 1)
+    sp.click('#auth-msg [data-a=resend]'); sp.wait_for_timeout(400)
+    check('email rate limit: friendly message + cooldown on mail buttons', 'Too many emails sent' in sp.inner_text('#auth-msg') and sp.locator('[data-mail][disabled]').count() >= 1)
+    sp.click('#modal [data-a=authmode][data-v=up]'); sp.wait_for_timeout(300); sp.fill('#em', 'new@example.com'); sp.fill('#pw', 'longenough1'); sp.click('#modal [data-a=signup]'); sp.wait_for_timeout(600)
+    check('sign-up with auto-confirm signs you straight in', ev(sp, '__luma.S.user?.email') == 'new@example.com' and sp.locator('#modal').is_hidden())
+    sctx.close()
 
     # ---------------- Master Admin Dashboard (fake cloud; DB rules tested in tests/sql) ----------------
     actx = b.new_context(viewport={'width': 1280, 'height': 900}); actx.add_init_script(MOCK); ap = actx.new_page(); aerr = []
@@ -354,14 +531,16 @@ with sync_playwright() as p:
     ev(ap, "__luma.go('settings','account')"); ap.wait_for_timeout(800); check('settings shows owner setup, 2FA and devices panels', ap.locator('#owner-setup .checklist').count() == 1 and 'two-factor' in ap.inner_text('#sec-panel').lower() and 'Chrome on Linux' in ap.inner_text('#dev-panel'))
     check('admin pages: no page errors', not aerr, aerr[:3])
     actx.close()
-    nctx = b.new_context(viewport={'width': 412, 'height': 915}); nctx.add_init_script("window.Capacitor={isNativePlatform:()=>true,Plugins:{App:{addListener:(n,f)=>{window.__backEv=n;window.__back=f;},exitApp:()=>{window.__exited=1}},StatusBar:{setOverlaysWebView:async()=>{},setBackgroundColor:async o=>{window.__sb=o.color},setStyle:async o=>{window.__sbs=o.style}}}};")
+    nctx = b.new_context(viewport={'width': 412, 'height': 915}); nctx.add_init_script("window.Capacitor={isNativePlatform:()=>true,Plugins:{App:{addListener:(n,f)=>{if(n==='backButton'){window.__backEv=n;window.__back=f;}else{(window.__ls=window.__ls||{})[n]=f;}},exitApp:()=>{window.__exited=1}},StatusBar:{setOverlaysWebView:async()=>{},setBackgroundColor:async o=>{window.__sb=o.color},setStyle:async o=>{window.__sbs=o.style}}}};")
     npg = nctx.new_page(); npg.goto(BASE); npg.wait_for_selector('#app:not([hidden])'); npg.wait_for_timeout(800)
     if npg.locator('[data-a=onb2]').count(): npg.click('[data-a=onb2]')
+    check('Android: Google sign-in deep link listener registered', ev(npg, "typeof (window.__ls||{}).appUrlOpen") == 'function')
     check('Android app shell: back-button listener + status bar colour registered', ev(npg, 'window.__backEv') == 'backButton' and ev(npg, 'window.__sb') and ev(npg, "document.documentElement.classList.contains('native')"))
     ev(npg, "__luma.go('stats')"); npg.wait_for_timeout(150); ev(npg, 'window.__back()'); check('Android back from a page goes Home, then exits', ev(npg, '__luma.S.page') == 'home' and (ev(npg, 'window.__back()') or True) and ev(npg, 'window.__exited') == 1)
     nctx.close(); b.close()
 
-bad = [e for e in errs if 'favicon' not in e and 'axe' not in e.lower() and 'cdnjs' not in e]
-check('no console/page errors (main session)', not bad, bad[:5])
+nf_ok = all('lrclib.net/api/get' in u for u in NF)  # LRCLIB answers 404 when it has no exact match (expected; the app then searches)
+bad = [e for e in errs if 'favicon' not in e and 'axe' not in e.lower() and 'cdnjs' not in e and not (nf_ok and 'status of 404' in e)]
+check('no console/page errors (main session)', not bad, (bad[:5], NF[:6]))
 httpd.shutdown()
 print(f"\n{sum(ok for _, ok in res)}/{len(res)} passed"); sys.exit(0 if all(ok for _, ok in res) else 1)

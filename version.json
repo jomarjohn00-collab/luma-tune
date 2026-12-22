@@ -1,5 +1,5 @@
 {
- "version": "4.1.0",
- "released": "2026-12-20",
- "notes": "Liquid glass redesign, performance mode, Now Playing / lyrics / queue redesign, listening stats, ListenBrainz, backup validation, AOD mode."
+ "version": "4.2.0",
+ "released": "2026-12-22",
+ "notes": "YouTube Music first (official player): Quick picks, Trending, Christmas hits and 14 genre & mood pages. Liquid glass redesign, many more settings, Library tabs, downloads for Audius songs, instant accounts."
 }

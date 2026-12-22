@@ -1,10 +1,10 @@
 {
  "name": "luma-tune",
- "version": "4.1.0",
+ "version": "4.2.0",
  "private": true,
  "description": "LUMA TUNE \u2014 free offline music player (PWA + Android via Capacitor)",
  "scripts": {
-  "build:web": "rm -rf www && mkdir www && cp -r index.html config.js manifest.webmanifest sw.js version.json css js assets PRIVACY.md TERMS.md www/ && touch www/.nojekyll",
+  "build:web": "rm -rf www && mkdir www && cp -r index.html config.js manifest.webmanifest sw.js version.json yt-shelves.json css js assets PRIVACY.md TERMS.md www/ && touch www/.nojekyll",
   "test": "node --test tests/unit.test.mjs",
   "test:e2e": "python3 tests/e2e.py",
   "test:sql": "python3 tests/sql/run_sql_tests.py",
@@ -17,7 +17,8 @@
   "@capacitor/android": "^6.1.2",
   "@capacitor/core": "^6.1.2",
   "@capacitor/app": "^6.0.1",
-  "@capacitor/status-bar": "^6.0.1"
+  "@capacitor/status-bar": "^6.0.1",
+  "@capacitor/browser": "^6.0.1"
  },
  "devDependencies": {
   "@capacitor/cli": "^6.1.2"

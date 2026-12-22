@@ -1,7 +1,7 @@
 # Privacy Policy — LUMA TUNE
 LUMA TUNE is free. Your audio files are stored only on your device (browser/app storage) and are never uploaded.
 If you create an account, we store: your email, display name, and synced settings, playlists, favorites, listening history and lyrics you added. Data is protected by Row Level Security so only you can read it. You can export a backup, sign out everywhere, or delete your account (and its cloud data) in Settings.
-Optional online features contact third parties only when you use them: iTunes Search (30-second previews), LRCLIB (lyrics), YouTube (only if you open a link), Google (only if you choose Google sign-in).
+Optional online features contact third parties only when you use them: Audius (full songs from independent artists: search, streaming and downloads), YouTube (search via the YouTube Data API and playback in the official YouTube player, subject to YouTube's Terms and Google's Privacy Policy), LRCLIB (lyrics), Google (only if you choose Google sign-in).
 *Template: have it reviewed for your jurisdiction before public launch.*
 
 ## V4 additions

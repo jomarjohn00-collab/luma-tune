@@ -10,7 +10,7 @@ create extension if not exists pgcrypto;
 -- ---------- private configuration (no client access at all) ----------
 create table if not exists app_config (key text primary key, value text);
 insert into app_config values ('owner_email', 'jomarjohn00@gmail.com') on conflict (key) do nothing;
-insert into app_config values ('schema_version', '4.0.0') on conflict (key) do update set value = excluded.value;
+insert into app_config values ('schema_version', '4.1.1') on conflict (key) do update set value = excluded.value;
 
 -- ---------- profiles ----------
 create table if not exists profiles (
@@ -70,10 +70,10 @@ insert into setting_defs values
  ('require_owner_mfa','owner',5,'bool')
 on conflict (key) do update set perm = excluded.perm, max_len = excluded.max_len, kind = excluded.kind;
 insert into app_settings(key, value) values ('app_name','LUMA TUNE'),('tagline','PLAY. DISCOVER. FEEL.'),('default_accent','#8b5cf6'),('default_theme','dark'),
- ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.1.0'),('release_notes',''),('maintenance_message',''),
+ ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.2.0'),('release_notes',''),('maintenance_message',''),
  ('ai_system_prompt',''),('ai_rate_per_min','10'),('ai_model',''),('support_email',''),('default_language','en'),('registration_message',''),('require_owner_mfa','false')
 on conflict (key) do nothing;
-update app_settings set value = '4.1.0' where key = 'app_version' and value in ('3.0.0', '4.0.0', '');
+update app_settings set value = '4.2.0' where key = 'app_version' and value in ('3.0.0', '4.0.0', '4.1.0', '4.1.1', '');
 
 create table if not exists user_data (user_id uuid primary key references auth.users on delete cascade, data jsonb not null default '{}', updated_at timestamptz default now());
 create table if not exists admin_applications (id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users on delete cascade, message text check (char_length(message) <= 1000), status text not null default 'pending' check (status in ('pending','approved','rejected')), reviewed_by uuid, reviewed_at timestamptz, created_at timestamptz default now());
@@ -173,22 +173,53 @@ drop trigger if exists guard_profile_insert on profiles;
 create trigger guard_profile_insert before insert on profiles for each row execute function guard_profile_insert();
 
 -- ---------- secure owner provisioning (server-side) ----------
--- Promotes to owner only when: the auth.users email is VERIFIED (email_confirmed_at set by Supabase Auth), equals app_config.owner_email,
--- and no owner exists yet. Runs inside the auth.users trigger, so the frontend cannot influence it.
-create or replace function handle_user() returns trigger language plpgsql security definer set search_path = public as $$
-declare om text; r text := 'user';
+-- v4.1.1: e-mail sign-ups are auto-confirmed (no confirmation step), so a confirmed e-mail no longer proves anything.
+-- Owner is granted ONLY when the account has a VERIFIED GOOGLE identity for app_config.owner_email (Google proved the mailbox),
+-- and no owner exists yet. Checked inside auth triggers (users + identities), so the frontend cannot influence it.
+create or replace function owner_google_verified(uid uuid, em text) returns boolean language sql stable security definer set search_path = public, auth as $$
+  select coalesce(em, '') like '%@%' and exists(select 1 from auth.identities i where i.user_id = uid and i.provider = 'google'
+    and lower(coalesce(i.identity_data->>'email', '')) = lower(em) and lower(coalesce(i.identity_data->>'email_verified', 'false')) in ('true', 't', '1')) $$;
+revoke all on function owner_google_verified(uuid, text) from public, anon, authenticated;
+create or replace function promote_owner_if_eligible(uid uuid) returns boolean language plpgsql security definer set search_path = public as $$
+declare om text; em text;
 begin
-  select value into om from app_config where key = 'owner_email';
-  if new.email_confirmed_at is not null and om is not null and lower(new.email) = lower(om) and not exists(select 1 from profiles where role = 'owner' and id <> new.id) then r := 'owner'; end if;
-  perform set_config('luma.owner_change', case when r = 'owner' then 'on' else 'off' end, true);
-  insert into profiles(id, email, display_name, role) values (new.id, new.email, split_part(new.email, '@', 1), r)
-  on conflict (id) do update set email = excluded.email, role = case when profiles.role = 'user' and excluded.role = 'owner' then 'owner' else profiles.role end;
-  if r = 'owner' then insert into audit_log(actor, action, target, detail) values (new.id, 'owner_provisioned', new.id::text, jsonb_build_object('email', new.email)); end if;
+  select value into om from app_config where key = 'owner_email'; select email into em from auth.users where id = uid;
+  if om is null or em is null or lower(em) <> lower(om) or not owner_google_verified(uid, om) or exists(select 1 from profiles where role = 'owner' and id <> uid) then return false; end if;
+  perform set_config('luma.owner_change', 'on', true);
+  insert into profiles(id, email, display_name, role) values (uid, em, split_part(em, '@', 1), 'owner') on conflict (id) do update set role = 'owner', suspended = false where profiles.role <> 'owner';
   perform set_config('luma.owner_change', 'off', true);
+  insert into audit_log(actor, action, target, detail) values (uid, 'owner_provisioned', uid::text, jsonb_build_object('email', em, 'via', 'google'));
+  -- Pre-account-takeover guard: with auto-confirmed e-mail sign-ups, someone could have obtained a session on an UNVERIFIED
+  -- e-mail/password account that uses the owner address before the real owner linked Google. On promotion, sign out every
+  -- session that existed before this Google sign-in and clear any e-mail password (the owner can set a new one with
+  -- "Forgot password?"). Never blocks the sign-in.
+  begin
+    if to_regclass('auth.sessions') is not null then execute 'delete from auth.sessions where user_id = $1 and created_at < now()' using uid; end if;
+    if to_regclass('auth.refresh_tokens') is not null then execute 'delete from auth.refresh_tokens where user_id = $1::text and created_at < now()' using uid; end if;
+    execute 'update auth.users set encrypted_password = '''' where id = $1' using uid;
+  exception when others then null; end;
+  return true;
+end $$;
+revoke all on function promote_owner_if_eligible(uuid) from public, anon, authenticated;
+create or replace function handle_user() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  perform set_config('luma.owner_change', 'off', true);
+  insert into profiles(id, email, display_name, role) values (new.id, new.email, split_part(new.email, '@', 1), 'user')
+  on conflict (id) do update set email = excluded.email;
+  perform promote_owner_if_eligible(new.id);
   return new;
 end $$;
 drop trigger if exists on_auth_user on auth.users;
 create trigger on_auth_user after insert or update of email_confirmed_at, email on auth.users for each row execute function handle_user();
+-- Google identity created or linked (first Google sign-in, or Google linked to an existing e-mail account): re-check ownership.
+-- Never blocks sign-in: any error here is swallowed.
+create or replace function handle_identity() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if new.provider = 'google' then begin perform promote_owner_if_eligible(new.user_id); exception when others then null; end; end if;
+  return new;
+end $$;
+drop trigger if exists on_auth_identity on auth.identities;
+create trigger on_auth_identity after insert or update of identity_data on auth.identities for each row execute function handle_identity();
 
 -- Owner setup status screen: booleans only + masked email; safe to call before anyone signs in.
 create or replace function owner_setup_status() returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -199,16 +230,16 @@ begin
   o := exists(select 1 from profiles where role = 'owner');
   return jsonb_build_object('email_configured', om is not null and om like '%@%.%',
     'owner_email_masked', case when om is null then null else left(om, 2) || repeat('*', greatest(position('@' in om) - 3, 1)) || substr(om, position('@' in om)) end,
-    'registered', u.id is not null, 'verified', u.email_confirmed_at is not null,
+    'registered', u.id is not null, 'verified', u.id is not null and owner_google_verified(u.id, om), 'google_linked', u.id is not null and owner_google_verified(u.id, om),
     'role_assigned', exists(select 1 from profiles where id = u.id and role = 'owner'), 'owner_exists', o,
     'you_are_owner', is_owner(), 'schema_version', (select value from app_config where key = 'schema_version'));
 end $$;
--- If the profile existed before the owner email was configured: a verified owner-email account may claim ownership itself (still server-checked).
+-- If the profile existed before the owner email was configured: the owner-email account with a verified Google identity may claim ownership itself (still server-checked).
 create or replace function claim_ownership() returns boolean language plpgsql security definer set search_path = public as $$
 declare om text; ok boolean;
 begin
   select value into om from app_config where key = 'owner_email';
-  select exists(select 1 from auth.users where id = auth.uid() and email_confirmed_at is not null and lower(email) = lower(om)) into ok;
+  select exists(select 1 from auth.users where id = auth.uid() and lower(email) = lower(om)) and owner_google_verified(auth.uid(), om) into ok;
   if not ok or exists(select 1 from profiles where role = 'owner') then perform log_it('claim_ownership', auth.uid()::text, null, 'denied'); return false; end if;
   perform set_config('luma.owner_change', 'on', true);
   update profiles set role = 'owner', suspended = false where id = auth.uid();
@@ -551,7 +582,7 @@ end $$;
 -- Supabase grants EXECUTE on new functions to anon/authenticated by default; lock everything down, then grant what clients need.
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public'
-    and p.proname in ('is_owner','owner_ok','has_perm','my_permissions','log_it','rate_check','notify_user','guard_profiles','guard_profile_insert','handle_user','owner_setup_status','claim_ownership','transfer_ownership',
+    and p.proname in ('is_owner','owner_ok','has_perm','my_permissions','log_it','rate_check','notify_user','guard_profiles','guard_profile_insert','handle_user','handle_identity','owner_google_verified','promote_owner_if_eligible','owner_setup_status','claim_ownership','transfer_ownership',
       'pl_role','shared_playlist_touch','app_before_insert','app_after_insert','report_before_insert','report_after_insert','review_application','set_role','set_suspended','set_role_permission','admin_search_users',
       'save_setting','set_flag','publish_release','send_notification','handle_report','record_device','revoke_device','report_auth_event','log_client_error','mark_notifications_read','push_user_data',
       'share_playlist','admin_overview','system_status','export_backup','restore_backup','delete_my_account')

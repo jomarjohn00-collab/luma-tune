@@ -129,10 +129,10 @@ test('V4 pitch shift handles chords (two tones keep their interval)', () => {
 test('V4 pitch shift is fast enough for real time (>= 10x on this machine, both frame sizes)', () => {
   for (const fr of [2048, 1024]) { const x = sine(440, SR * 4); const t0 = performance.now(); shift(5, x, fr); const ms = performance.now() - t0; assert.ok(4000 / ms >= 10, `frame ${fr}: ${(4000 / ms).toFixed(1)}x real time`); }
 });
-test('package + app version are 4.1.0', () => {
-  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.1.0');
-  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.1\.0'/);
-  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.1\.0'/);
+test('package + app version are 4.2.0', () => {
+  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.2.0');
+  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.2\.0'/);
+  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.2\.0'/);
   assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'owner_email', 'jomarjohn00@gmail\.com'/);
 });
 test('V4 no secrets in frontend files', () => {
@@ -143,7 +143,7 @@ test('V4 no secrets in frontend files', () => {
 import * as F from '../js/features.js';
 
 import { FIL } from '../js/i18n-fil.js';
-test('v4.1 version constant', () => { assert.equal(F.APP_VERSION, '4.1.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.1.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.1\.0/); });
+test('v4.2 version constant', () => { assert.equal(F.APP_VERSION, '4.2.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.2.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.2\.0/); assert.equal(JSON.parse(readFileSync(new URL('../version.json', import.meta.url))).version, '4.2.0'); });
 test('performance presets set every option and map to <html> classes', () => {
   for (const n of ['battery', 'balanced', 'high']) { const p = F.applyPreset(n); assert.equal(F.presetOf(p), n); F.PERF_KEYS.forEach(k => assert.ok(k in p, k)); }
   const bat = F.perfClasses(F.applyPreset('battery')); assert.ok(bat.includes('no-glass') && bat.includes('reduce-motion') && bat.includes('no-anim-bg') && bat.includes('perf-battery'));
@@ -187,4 +187,91 @@ test('every new UI string has a Filipino translation', () => {
   const src = ['../js/app.js'].map(f => readFileSync(new URL(f, import.meta.url), 'utf8')).join('\n'); const lits = [...src.matchAll(/\btt\('((?:[^'\\]|\\.)*)'/g)].map(m => m[1].replace(/\\'/g, "'"));
   const extra = [...Object.values(F.MOOD_LABEL), 'Dark', 'Light', 'System']; const notes = [...src.matchAll(/const RELEASE_NOTES = \[(.*?)\];/g)][0][1].match(/'([^']+)'/g).map(s => s.slice(1, -1));
   const missing = [...new Set([...lits, ...extra, ...notes])].filter(k => !(k in FIL)); assert.deepEqual(missing, []); assert.ok(lits.length > 300);
+});
+
+/* ---------------- v4.1.1: online catalog (Audius + YouTube), lyrics picking, sync metadata ---------------- */
+import * as O from '../js/online.js';
+const fakeFetch = map => async u => { const k = Object.keys(map).find(p => String(u).includes(p)); if (!k) return { ok: false, status: 404, json: async () => ({}) }; return { ok: true, status: 200, json: async () => map[k] }; };
+test('YouTube titles are cleaned for lyrics lookup', () => {
+  assert.deepEqual(O.cleanTitle('ROSÉ &amp; Bruno Mars - APT. (Official Music Video)', 'ROSÉ'), { title: 'APT.', artist: 'ROSÉ & Bruno Mars' });
+  assert.deepEqual(O.cleanTitle("BLACKPINK - 'Shut Down' M/V", 'BLACKPINK'), { title: 'Shut Down', artist: 'BLACKPINK' });
+  assert.deepEqual(O.cleanTitle('Shape of You', 'Ed Sheeran - Topic'), { title: 'Shape of You', artist: 'Ed Sheeran' });
+  assert.deepEqual(O.cleanTitle('Song Name ft. Someone [MV]', 'ArtistVEVO'), { title: 'Song Name', artist: 'Artist' });
+  assert.equal(O.parseISODuration('PT3M5S'), 185); assert.equal(O.parseISODuration('PT1H2S'), 3602); assert.equal(O.parseISODuration('bad'), 0);
+});
+test('Audius tracks: only streamable, ungated tracks are kept; stream URL is the public API', () => {
+  const base = { id: 'abc', title: 'T', user: { name: 'U' }, duration: 200, genre: 'Pop', artwork: { '480x480': 'https://x/480.jpg' }, is_streamable: true, access: { stream: true } };
+  const t = O.auTrack(base); assert.equal(t.source, 'audius'); assert.equal(t.key, 'auabc'); assert.equal(t.url, 'https://api.audius.co/v1/tracks/abc/stream?app_name=LUMATUNE'); assert.ok(t.dlOk);
+  assert.equal(O.auTrack({ ...base, is_stream_gated: true }), null); assert.equal(O.auTrack({ ...base, is_streamable: false }), null); assert.equal(O.auTrack({ ...base, access: { stream: false } }), null); assert.equal(O.auTrack({ ...base, is_delete: true }), null);
+});
+test('Audius trending + search go through a discovered host with app_name', async () => {
+  O.resetAudiusHost(); const calls = []; const f = async u => { calls.push(String(u)); if (u === O.AUDIUS_API) return { ok: true, json: async () => ({ data: ['https://node.example'] }) }; return { ok: true, json: async () => ({ data: [{ id: '1', title: 'A', user: { name: 'B' }, is_streamable: true }] }) }; };
+  const l = await O.auTrending('R&B/Soul', {}, f); assert.equal(l.length, 1); assert.ok(calls[1].startsWith('https://node.example/v1/tracks/trending?genre=R%26B%2FSoul')); assert.ok(calls[1].includes('app_name=LUMATUNE')); O.resetAudiusHost();
+});
+test('YouTube search is hidden without a key and maps official API results', async () => {
+  globalThis.LUMA_CONFIG = { YT_API_KEY: '' }; assert.equal(O.ytEnabled(), false); assert.deepEqual(await O.ytSearch('x', 5, async () => { throw new Error('must not call'); }), []);
+  globalThis.LUMA_CONFIG = { YT_API_KEY: 'k' };
+  const f = fakeFetch({ '/youtube/v3/search': { items: [{ id: { videoId: 'v1' } }, { id: { videoId: 'v2' } }] }, '/youtube/v3/videos': { items: [{ id: 'v1', snippet: { title: 'ROSÉ &amp; Bruno Mars - APT. (Official Music Video)', channelTitle: 'ROSÉ', thumbnails: { high: { url: 'https://i.ytimg.com/vi/v1/hq.jpg' } } }, contentDetails: { duration: 'PT2M53S' }, status: { embeddable: true } }, { id: 'v2', snippet: { title: 'x' }, contentDetails: { duration: 'PT3M' }, status: { embeddable: false } }] } });
+  const l = await O.ytSearch('apt', 5, f); assert.equal(l.length, 1); assert.equal(l[0].title, 'APT.'); assert.equal(l[0].duration, 173); assert.equal(l[0].source, 'youtube'); assert.equal(l[0].dlOk, false); globalThis.LUMA_CONFIG = undefined;
+});
+test('LRCLIB: synced lyrics with matching duration win, then any synced, then plain', () => {
+  const A = { duration: 180, syncedLyrics: '[00:01.00]a', plainLyrics: 'a' }, B = { duration: 240, syncedLyrics: '[00:01.00]b' }, C = { duration: 180, plainLyrics: 'c' };
+  assert.equal(O.pickLyrics([B, A], 181).text, '[00:01.00]a'); assert.ok(O.pickLyrics([B, A], 181).exact); assert.equal(O.pickLyrics([B, C], 180).text, '[00:01.00]b'); assert.equal(O.pickLyrics([C], 180).synced, false); assert.equal(O.pickLyrics([], 1), null); assert.equal(O.pickLyrics([{ instrumental: true, plainLyrics: 'x' }], 1), null);
+});
+test('LRCLIB lookup uses /api/get with duration first, then /api/search', async () => {
+  const urls = []; const f = async u => { urls.push(u); if (u.includes('/api/get')) return { ok: false, status: 404, json: async () => ({}) }; return { ok: true, json: async () => [{ duration: 173, syncedLyrics: '[00:00.50]x' }] }; };
+  const r = await O.lrclibLookup({ source: 'youtube', rawTitle: 'ROSÉ & Bruno Mars - APT. (Official Music Video)', title: 'APT.', artist: 'ROSÉ & Bruno Mars', duration: 173 }, f);
+  assert.ok(urls[0].includes('/api/get?track_name=APT.&artist_name=ROS%C3%89%20%26%20Bruno%20Mars&duration=173')); assert.ok(urls[1].includes('/api/search')); assert.ok(r.synced && r.exact);
+});
+test('online track metadata merges for sync and rejects bad records', () => {
+  const a = { id: 'au1', key: 'au1', source: 'audius', title: 'x', url: 'https://api.audius.co/v1/tracks/1/stream?app_name=LUMATUNE', added: 1, blob: 'BLOB' }, b = { ...a, title: 'newer', added: 2 };
+  const m = O.mergeOnline([a], [b, { key: 'zz', source: 'audius' }, { key: 'au2', source: 'audius', url: 'https://evil.example/x' }, { key: 'yt9', source: 'youtube', ytId: '9', title: 'y' }]);
+  assert.equal(m.length, 2); assert.equal(m.find(x => x.key === 'au1').title, 'newer'); assert.ok(!('blob' in m[0])); assert.ok(m.some(x => x.key === 'yt9'));
+});
+test('genre chips use exact Audius genre names', () => { const g = Object.fromEntries(O.GENRES.map(x => [x.id, x.au || null])); assert.equal(g.rnb, 'R&B/Soul'); assert.equal(g.hiphop, 'Hip-Hop/Rap'); assert.equal(g.lofi, 'Lo-Fi'); assert.equal(g.opm, null); assert.ok(O.GENRES.every(x => x.yt)); });
+test('no iTunes previews remain', () => { for (const f of ['../js/app.js', '../js/online.js', '../js/i18n-fil.js']) assert.ok(!/itunes/i.test(readFileSync(new URL(f, import.meta.url), 'utf8')), f); });
+
+/* ---------------- v4.2.0: YouTube Music first (official Data API only), shelves, quota ---------------- */
+test('14 genre + mood chips, each with YouTube shelves and an Audius source', () => {
+  assert.deepEqual(O.GENRES.map(g => g.id), ['pop', 'rnb', 'rock', 'hiphop', 'electronic', 'lofi', 'acoustic', 'opm', 'christmas', 'chill', 'workout', 'party', 'sad', 'focus']);
+  for (const g of O.GENRES) { assert.ok(Array.isArray(g.yt) && g.yt.length >= 1, g.id); assert.ok(g.au || g.auQuery, g.id); assert.ok(['genre', 'mood'].includes(g.kind)); }
+  assert.equal(O.genreById('opm').label, 'OPM'); assert.equal(O.genreById('nope'), null);
+});
+test('mostPopular chart costs one call and maps tracks; non-embeddable and too-long videos are dropped', async () => {
+  globalThis.LUMA_CONFIG = { YT_API_KEY: 'k' }; O.resetYTQuota(); const urls = [];
+  const f = async u => { urls.push(String(u)); return { ok: true, json: async () => ({ items: [{ id: 'a1', snippet: { title: 'Artist - Song (Official Video)', channelTitle: 'ArtistVEVO' }, contentDetails: { duration: 'PT3M10S' }, status: { embeddable: true } }, { id: 'a2', snippet: { title: 'x' }, contentDetails: { duration: 'PT3M' }, status: { embeddable: false } }, { id: 'a3', snippet: { title: '10 hour mix' }, contentDetails: { duration: 'PT10H' }, status: { embeddable: true } }] }) }; };
+  const l = await O.ytChart('PH', 10, f); assert.equal(urls.length, 1); assert.ok(urls[0].includes('chart=mostPopular') && urls[0].includes('videoCategoryId=10') && urls[0].includes('regionCode=PH'));
+  assert.equal(l.length, 1); assert.equal(l[0].title, 'Song'); assert.equal(l[0].artist, 'Artist'); assert.equal(l[0].artwork, 'https://i.ytimg.com/vi/a1/mqdefault.jpg'); globalThis.LUMA_CONFIG = undefined;
+});
+test('a quotaExceeded 403 pauses live YouTube calls until the quota resets', async () => {
+  globalThis.LUMA_CONFIG = { YT_API_KEY: 'k' }; O.resetYTQuota(); let n = 0;
+  const f = async () => { n++; return { ok: false, status: 403, json: async () => ({ error: { errors: [{ reason: 'quotaExceeded' }] } }) }; };
+  await assert.rejects(O.ytSearch('x', 5, f), e => e.quota === true); assert.ok(O.ytQuotaHit());
+  await assert.rejects(O.ytChart('PH', 5, f), e => e.quota === true); assert.equal(n, 1, 'no second network call while the quota is used up');
+  O.resetYTQuota(); assert.ok(!O.ytQuotaHit()); globalThis.LUMA_CONFIG = undefined;
+  const now = Date.UTC(2026, 11, 22, 3, 0); const m = O.nextPacificMidnight(now); assert.ok(m > now && m - now <= 24 * 36e5); assert.equal(new Date(m).getUTCHours(), 8); // 00:00 PST = 08:00 UTC
+});
+test('deploy-time shelves round-trip through the compact format and reject bad IDs', () => {
+  const t = { ytId: 'abcDEF12345', rawTitle: 'Ben&Ben - Lifetime (Official Music Video)', channel: 'Ben&Ben', duration: 245 };
+  const j = { built: 5, charts: { PH: [O.ytLite(t), { i: '<script>' }] }, genres: { opm: [{ title: 'OPM right now', tracks: [O.ytLite(t)] }, { title: 'empty', tracks: [] }] } };
+  const s = O.shelvesFrom(j); assert.equal(s.built, 5); assert.equal(s.charts.PH.length, 1); assert.equal(s.charts.PH[0].title, 'Lifetime'); assert.equal(s.charts.PH[0].duration, 245); assert.equal(s.charts.PH[0].source, 'youtube');
+  assert.equal(s.genres.opm.length, 1); assert.deepEqual(O.shelvesFrom(null), { built: 0, charts: {}, genres: {} });
+});
+test('shelf filter drops compilations and hour-long mixes', () => {
+  for (const x of ['Top 10 Most Played Pop Songs', 'lofi hip hop radio 24/7', 'OPM Nonstop Love Songs', 'Best of 2026 Mix', 'Song (Slowed + Reverb)', '3 Hours Christmas Playlist']) assert.ok(O.isCompilation(x), x);
+  for (const x of ['Ben&Ben - Lifetime (Official Music Video)', 'Wham! - Last Christmas', 'Maki - Kahel na Langit']) assert.ok(!O.isCompilation(x), x);
+});
+test('search options build an official search.list request (category Music, embeddable, region)', async () => {
+  globalThis.LUMA_CONFIG = { YT_API_KEY: 'k' }; O.resetYTQuota(); const urls = [];
+  const f = async u => { urls.push(String(u)); return { ok: true, json: async () => (String(u).includes('/search') ? { items: [{ id: { videoId: 'v1' }, snippet: { title: 'Top 10 hits' } }, { id: { videoId: 'v2' }, snippet: { title: 'A - B' } }] } : { items: [{ id: 'v2', snippet: { title: 'A - B', channelTitle: 'A' }, contentDetails: { duration: 'PT3M' }, status: { embeddable: true } }] }) }; };
+  const l = await O.ytSearch('', 10, f, { order: 'viewCount', topic: '/m/064t9', days: 30, shelf: true });
+  assert.ok(urls[0].includes('videoCategoryId=10') && urls[0].includes('videoEmbeddable=true') && urls[0].includes('order=viewCount') && urls[0].includes('topicId=%2Fm%2F064t9') && urls[0].includes('publishedAfter='));
+  assert.ok(urls[1].includes('id=v2') && !urls[1].includes('v1'), 'compilation filtered before the videos call'); assert.equal(l.length, 1); globalThis.LUMA_CONFIG = undefined;
+});
+test('no unofficial YouTube sources anywhere (Innertube, Invidious, Piped, ytdl, NewPipe)', () => {
+  for (const f of ['../js/app.js', '../js/online.js', '../js/engine.js', '../scripts/yt-shelves.mjs']) { const t = readFileSync(new URL(f, import.meta.url), 'utf8'); assert.ok(!/youtubei\/v1|innertube|invidious|pipedapi|piped\.video|ytdl|newpipe|googlevideo\.com/i.test(t), f); }
+});
+test('committed yt-shelves.json is valid and covers most genres', () => {
+  const j = JSON.parse(readFileSync(new URL('../yt-shelves.json', import.meta.url), 'utf8')); const s = O.shelvesFrom(j);
+  assert.ok(Object.keys(s.genres).length >= 12); assert.ok((s.charts.PH || []).length >= 10);
 });

@@ -1,6 +1,21 @@
-# LUMA TUNE v4.1 — PLAY. DISCOVER. FEEL.
+# LUMA TUNE v4.2 — PLAY. DISCOVER. FEEL.
 
-## What's new in 4.1.0
+## What's new in 4.2.0
+| Area | 4.2 |
+|---|---|
+| Main source | **YouTube Music first**, through the official YouTube Data API v3 and the official IFrame Player only (no Innertube, scraping, Invidious, Piped, ytdl or NewPipe). Home: Quick picks, Trending in your region, Christmas hits (Oct–Jan), and one shelf per genre. YouTube songs play in a visible player (Now Playing artwork area, or a 200×200 floating card); no downloads, no background play, no EQ/pitch on YouTube songs (YouTube rules). |
+| Quota | `scripts/yt-shelves.mjs` builds `yt-shelves.json` at deploy time and once a day (Pages workflow `schedule`), reusing a copy younger than 20 h, so opening Home costs listeners **0 quota units**. Live search (100 units) runs on Enter and is cached on the device for 24 h. A `quotaExceeded` answer pauses YouTube calls until midnight Pacific (4 PM Manila) with a friendly message; Audius results keep working. |
+| Genres & moods | 14 chips on Home and Explore: Pop, R&B/Soul, Rock, Hip-Hop, Electronic, Lo-Fi, Acoustic, OPM, Christmas, Chill, Workout, Party, Sad, Focus. Each opens a page: YouTube shelves first, then Audius full songs with Download buttons. |
+| Downloads | Audius songs (secondary source) can be downloaded for offline play when signed in: big Download button in the song sheet, download icons on rows, Download all on genre pages, optional auto-download on like. YouTube rows show a disabled download icon and the sheet explains why (with “Look for it on Audius”). |
+| Design | Liquid glass refresh in the ArchiveTune / Metrolist layout: frosted cards with a specular top edge tinted by the artwork, rounded settings rows with circular icons and pill switches, Top result card in search, minutes-dial sleep timer sheet. Performance mode still removes every blur. |
+| Settings | Appearance · Player and audio (persistent queue, permanent shuffle, auto-skip on error, crossfade, gapless, normalization, skip silence, speed, bass/EQ, pause at volume 0, auto-download on like, seek step, sleep timer finish-song / fade-out) · Lyrics (auto lyrics, tap a line to jump, auto-scroll, blur lines, word-by-word, size, alignment, global offset, clear lyrics cache) · Content, language & region (trending region, sources, offline-only) · Storage & downloads · Privacy · Integration (ListenBrainz) · Performance · Backup · Updates · About · Admin (owner/admins). Options that cannot work here (Discord, Spotify import, Last.fm without a secret, USB DAC, audio offload, romanization) are left out instead of showing dead toggles. |
+| Library | Liked · Playlists · Downloads · History · Most played (+ Local files when you imported some). |
+| Accounts | Anyone can create an account and is signed in immediately (email auto-confirm on). Signing up again with a registered email returns a generic message and no session. Google sign-in shows a note while the Google consent screen is in testing. |
+
+Setup for YouTube: repository variable `YT_API_KEY` (a browser key restricted to the YouTube Data API v3 and the referrers `https://<user>.github.io/*` and `https://localhost/*` — the Android app’s WebView origin). Empty = YouTube hidden, Audius-only.
+
+
+## Earlier: 4.1.0
 | Area | 4.1 |
 |---|---|
 | Design | Liquid glass (frosted blur + saturation, specular gradient edges, artwork-coloured animated background), header with ⋯ menu, floating pill navigation (Home / Search / Library), floating mini player with progress ring, dynamic colour from artwork |
@@ -89,11 +104,11 @@ pip install playwright && python3 -m playwright install --with-deps chromium
 bash tests/make_media.sh tests/media && npm i --no-save axe-core && python3 tests/e2e.py        # 93 browser checks
 ```
 
-### Test results for this build (run in a Linux sandbox, Chromium headless, PostgreSQL 17)
-* Unit: **23/23 passed** (`node --test`).
-* Database security: **122/122 passed** — schema runs twice (idempotent) and as a V3→V4 upgrade; ordinary users cannot become owner, grant themselves roles, read/change others' private data, access owner settings/RPCs or approve their own application; delegated admins are limited to their permissions; the owner can perform every owner operation (incl. the documented emergency transfer); owner protected from demotion/deletion; rate limits; MFA enforcement; collaborative playlist permissions and version conflicts.
-* Browser end-to-end: **93/93 passed** — all 27 V3 checks plus V4 (word-sync lyrics, tap-to-sync, queue drag-and-drop, pitch shift measured in the browser's AudioWorklet, damaged-file skip, session restore, offline reload via service worker, GitHub-Pages sub-path, Filipino UI, axe-core accessibility scan, and the 21-section dashboard against a fake cloud).
-* Android: debug APK **built** (`app-debug.apk`, 4.0.0) with Capacitor 6 / Gradle 8.2.1 / JDK 17 / SDK 34. **Not installed or run on a device or emulator.**
+### Test results for 4.2.0 (Linux sandbox, Chromium headless, PostgreSQL 17)
+* Unit: **53/53 passed** (`node --test`) — incl. 14 genre/mood chips, mostPopular chart mapping, quota handling (403 quotaExceeded pauses calls until midnight Pacific), deploy-time shelves round-trip, compilation filter, search request parameters, and a check that no unofficial YouTube source is referenced.
+* Database security: **127/127 passed**.
+* Browser end-to-end: **197/197 passed** with mocked Audius / YouTube Data API / IFrame API / LRCLIB — YouTube-first Home with 0 search calls, genre pages, search on Enter + 24 h cache, Top result, YouTube playback in a visible ≥200×200 player, YouTube→Audius hand-over (YouTube player hides and stops), Audius download + offline play, sleep timer sheet, region setting, quota message.
+* Real YouTube playback could not be observed from the sandbox: the official player loads but YouTube refuses video data to datacenter IPs. Test on a phone.
 
 ## 5. Known limitations (honest)
 | Item | Status |
@@ -108,7 +123,7 @@ bash tests/make_media.sh tests/media && npm i --no-save axe-core && python3 test
 | Re-authentication | Uses password sign-in. Google-only accounts must set a password (Forgot password) to perform owner actions. |
 | Device revoke | Revoked devices are signed out the next time they open the app; immediate global sign-out = “Sign out everywhere”. |
 | AI rate limit | Per Edge-Function instance (in memory). Database rate limits protect applications, reports, notifications, devices and error logs. |
-| YouTube Music | Link-out + official embed only. No streaming/downloading (no public API; no DRM bypass). Spotify removed. |
+| YouTube Music | Official Data API v3 + official IFrame Player only (visible player). No downloads, no background or locked-screen play, no EQ/pitch on YouTube songs (YouTube Terms). Daily API quota is shared by all listeners; shelves are cached at deploy time, searches for 24 h on the device. Spotify removed. |
 | Shared listening sessions | Not implemented (needs Supabase Realtime presence). Collaborative playlists share track metadata; audio stays on each device. |
 | Languages | English + Filipino; admin screens are English. |
 | iOS | PWA works in Safari with iOS limits (background audio, storage eviction). No iOS build. |
