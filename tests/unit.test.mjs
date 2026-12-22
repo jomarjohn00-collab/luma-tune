@@ -390,6 +390,7 @@ test('v4.7 free translator response parsing + chunking + AI reply parsing', () =
   const ch = LY.chunkLines(Array(100).fill('a long lyric line here'), 300); assert.ok(ch.length > 5 && ch.flat().length === 100);
   assert.deepEqual(LY.parseAiArray('Sure!\n["isa", "", "tatlo"]', 4), ['isa', '', 'tatlo', '']); assert.throws(() => LY.parseAiArray('no list', 2));
   assert.ok(LY.sameLang('tl', 'fil') && LY.sameLang('zh-CN', 'zh') && !LY.sameLang('en', 'fil'));
+  assert.ok(LY.looksEnglish("I'm in love with the shape of you, we push and pull like a magnet do") && !LY.looksEnglish('Ikaw ang aking mundo, mahal kita, hindi kita iiwan kailanman') && !LY.looksEnglish('사랑해요 정말로 오늘 밤은 너무 아름다워 좋아'));
 });
 test('v4.7 romanization: Hangul (linking, ㄹㄹ) and kana (digraphs, small tsu, long vowels) on the device', () => {
   assert.equal(LY.romanizeHangul('사랑해요'), 'saranghaeyo'); assert.equal(LY.romanizeHangul('정말로'), 'jeongmallo'); assert.equal(LY.romanizeHangul('아름다워'), 'areumdawo'); assert.equal(LY.romanizeHangul('좋아'), 'joa');

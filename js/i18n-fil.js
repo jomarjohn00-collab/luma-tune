@@ -1012,7 +1012,7 @@ export const FIL = {
   "Auto hides them while you read": "Auto: itinatago habang nagbabasa ka",
   "Clear translation cache": "Burahin ang cache ng salin",
   "Karaoke mode": "Karaoke mode",
-  "Audio offload: Android decides when to hand playback to the low-power audio chip. Effects such as karaoke, EQ and pitch run in LUMA TUNE, so they keep working in the background.": "Audio offload: ang Android ang nagpapasya kung kailan ipapasa ang playback sa low-power audio chip. Tumatakbo sa LUMA TUNE ang mga effect tulad ng karaoke, EQ at pitch, kaya gumagana pa rin sila sa background.",
+  "Low-power playback: Android decides when to hand playback to the low-power audio chip. Effects such as karaoke, EQ and pitch run in LUMA TUNE, so they keep working in the background.": "Low-power playback: ang Android ang nagpapasya kung kailan ipapasa ang playback sa low-power audio chip. Tumatakbo sa LUMA TUNE ang mga effect tulad ng karaoke, EQ at pitch, kaya gumagana pa rin sila sa background.",
   "Experimental": "Eksperimental",
   "Stats for nerds": "Stats for nerds",
   "Codec, buffer and audio engine details on the player": "Detalye ng codec, buffer at audio engine sa player",

@@ -125,6 +125,7 @@ def install_net(ctx):
         if 'Apt Song 0' in (q.get('track_name', '') + q.get('q', '')): return j(route, [{'duration': 200, 'artistName': q.get('artist_name', 'Indie Artist 0'), 'syncedLyrics': '[00:00.10]Kissy face kissy face\n[00:01.00]Sent to your phone', 'plainLyrics': 'Kissy face'}])
         return j(route, [])
     ctx.route(AUD + '/**', audius); ctx.route(AUD, audius); ctx.route('https://archive.org/**', archive); ctx.route('https://musicbrainz.org/**', mb); ctx.route('https://lrclib.net/**', lrclib)
+    ctx.route('https://clients5.google.com/**', lambda r: r.fulfill(status=200, content_type='application/json', headers=cors, body=json.dumps([[x, 'en'] for x in __import__('urllib.parse').parse.parse_qs(__import__('urllib.parse').parse.urlparse(r.request.url).query).get('q', [])])))  # v4.7 translator (echo)
     ctx.route('https://coverartarchive.org/**', lambda r: r.fulfill(status=200, content_type='image/png', headers=cors, body=png))
     ctx.route('https://img.mock/**', lambda r: r.fulfill(status=200, content_type='image/png', headers=cors, body=png))
     ctx.route('**/luma-tune/config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body='window.LUMA_CONFIG={SUPABASE_URL:"",SUPABASE_ANON_KEY:"",AI_FUNCTION:"ai-assistant"};'))
@@ -183,7 +184,7 @@ with sync_playwright() as p:
     # lyrics display + full screen
     lyrmenu(pg, 'lyropts'); pg.evaluate("const r=document.querySelector('[data-lyr=size]');r.value=34;r.dispatchEvent(new Event('input',{bubbles:true}))")
     check('lyrics text size customisation', ev(pg, "document.querySelector('#lyr').style.getPropertyValue('--lyr')") == '34px'); pg.click('#modal [data-a=closemodal]')
-    lyrmenu(pg, 'lyrfs'); pg.wait_for_timeout(200); check('full-screen lyrics mode', ev(pg, "document.querySelector('#player').classList.contains('lyrfs')")); lyrmenu(pg, 'lyrfs')
+    lyrmenu(pg, 'lyrfs'); pg.wait_for_timeout(200); check('full-screen lyrics mode', ev(pg, "document.querySelector('#player').classList.contains('lyrfs')")); pg.click('#player [data-a=lyrfs]')
     # ---------------- queue editing ----------------
     ev(pg, '__luma.eng.pause()'); pg.click('#player [data-a=ptab][data-v=queue]'); pg.wait_for_timeout(400)
     check('queue sheet: title, count + total duration, toggles, Continue Playing chips, current song card', 'Queue' in pg.inner_text('#sheet .qtop') and 'songs ·' in pg.inner_text('#qcount') and pg.locator('#sheet .qtog .tp').count() == 3 and pg.locator('#sheet .contp .chip').count() == 4 and pg.locator('#qlist .qnow').count() == 1); shot('queue')
@@ -215,7 +216,7 @@ with sync_playwright() as p:
     pg.click('[data-a=speed][data-v=".85"]'); check('slowed preset', abs(ev(pg, '__luma.eng.deck.playbackRate') - .85) < .01)
     pg.click('[data-a=speed][data-v="1"]')
     pg.select_option('#preset', 'Rock'); check('preset applies', ev(pg, '__luma.eng.eq[0].gain.value') == 5)
-    pg.click('[data-a=vocal][data-v=instrumental]'); pg.wait_for_timeout(300); check('instrumental (approximate) routes', ev(pg, '__luma.eng.instG.gain.value') > 1 and 'Approximate' in pg.inner_text('#view'))
+    pg.click('[data-a=vocal][data-v=instrumental]'); pg.wait_for_timeout(300); check('instrumental (approximate) routes', ev(pg, '__luma.eng.instBus.gain.value') > .9 and ev(pg, '__luma.eng.dry.gain.value') < .1 and 'Approximate' in pg.inner_text('#view'))
     pg.click('[data-a=vocal][data-v=off]')
     ev(pg, '__luma.eng.seek(0)'); ev(pg, '__luma.eng.play()'); pg.wait_for_timeout(300)
     pg.evaluate("const s=document.querySelector('[data-set=pitch]');s.value=7;s.dispatchEvent(new Event('input',{bubbles:true}))"); pg.wait_for_timeout(900)
@@ -569,6 +570,70 @@ with sync_playwright() as p:
     ev(ap, "__luma.go('settings','account')"); ap.wait_for_timeout(800); check('v4.5: owner setup is not on Profile once an owner exists; 2FA and devices panels show', ap.locator('#owner-setup .checklist').count() == 0 and 'two-factor' in ap.inner_text('#sec-panel').lower() and 'Chrome on Linux' in ap.inner_text('#dev-panel'))
     check('admin pages: no page errors', not aerr, aerr[:3])
     actx.close()
+    # ---------------- v4.7: karaoke DSP, word-by-word lyrics + translation, lyrics menu, sound sheets, details, settings ----------------
+    vctx = b.new_context(viewport={'width': 412, 'height': 915}); verr = []; TL = []
+    vctx.route('https://**', lambda r: r.abort()); vctx.route('http://**/favicon*', lambda r: r.abort())
+    vctx.route('**/luma-tune/config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body='window.LUMA_CONFIG={SUPABASE_URL:"",SUPABASE_ANON_KEY:"",AI_FUNCTION:"ai-assistant"};'))
+    def gtx(route):
+        u = route.request.url; TL.append(u); q = qs(u) if '/translate_a/single' in u else None
+        if '/translate_a/t' in u:
+            from urllib.parse import urlparse, parse_qs
+            body = [['FIL:' + x, 'en'] for x in parse_qs(urlparse(u).query).get('q', [])]
+        else: body = [[[None, None, None, 'roman']], None, 'ko']
+        route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps(body))
+    def lrc47(route):
+        u = route.request.url
+        if '/api/get' in u: return route.fulfill(status=404, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body='{"code":404}')
+        route.fulfill(status=200, content_type='application/json', headers={'Access-Control-Allow-Origin': '*'}, body=json.dumps([{'id': 77, 'trackName': 'Like That', 'artistName': 'Doja Cat', 'duration': 8, 'syncedLyrics': '[00:00.20]<00:00.20>Hello <00:01.00>there\n[00:03.00]<00:03.00>Second <00:03.60>line'}] if 'Like' in u else []))
+    vctx.route('https://clients5.google.com/**', gtx); vctx.route('https://lrclib.net/**', lrc47)
+    vp = vctx.new_page(); vp.on('pageerror', lambda e: verr.append(str(e))); vp.goto(BASE); vp.wait_for_selector('#app:not([hidden])'); vp.wait_for_timeout(600)
+    if vp.locator('[data-a=onb2]').count(): vp.click('[data-a=onb2]')
+    vp.set_input_files('#file', [M + 'a.mp3', M + 'ks.wav']); vp.wait_for_timeout(1500)
+    ev(vp, "__luma.setOpt('lyr.transLang','fil')"); ev(vp, "__luma.playList(__luma.S.tracks.filter(x=>x.title==='Like That'),0,{source:'t'})"); vp.wait_for_timeout(2500)
+    check('v4.7 lyrics: best LRCLIB match stored with its source and real word timing', ev(vp, "__luma.S.queue[__luma.S.qi].lyrSrc") == 'LRCLIB' and '<00:01.00>there' in ev(vp, "__luma.S.queue[__luma.S.qi].lyrics||''"))
+    vp.click('#mini-meta'); vp.wait_for_timeout(300); vp.click('#player [data-a=ptab][data-v=lyrics]'); vp.wait_for_timeout(1500)
+    check('v4.7 lyrics screen: translation line under each lyric line (free translator)', ev(vp, "[...document.querySelectorAll('#lyr .ltl')].map(e=>e.textContent).join('|')") == 'FIL:Hello there|FIL:Second line' and any('/translate_a/t' in u and 'tl=fil' in u for u in TL), TL[:2])
+    check('v4.7 lyrics screen: source + translator labelled, karaoke + translate + menu buttons', 'Source: LRCLIB' in vp.inner_text('#player .lsrc') and 'Google' in vp.inner_text('#lyrxnote') and vp.locator('#player .lytools [data-a=karaoke]').count() == 1 and vp.locator('#player .lytools [data-a=lyrtrans]').count() == 1)
+    vp.screenshot(path=str(SHOTS / 'v47-lyrics.png'))
+    vp.click('#player [data-a=lyrmenu]'); vp.wait_for_timeout(200)
+    check('v4.7 lyrics menu: Edit, Refetch, Translate, Lyrics sync, Search, translation toggle, player controls', all(vp.locator(f'#sheet [data-a={a}]').count() == 1 for a in ['editlyrics', 'lyrrefetch', 'lyrtrans', 'lyrsync', 'lyrsearch']) and vp.locator('#sheet [data-opt="lyr.trans"]').count() == 1 and vp.locator('#sheet [data-a=lyrctl]').count() == 3)
+    vp.click('#sheet [data-a=lyrctl][data-v=hide]'); vp.wait_for_timeout(200); check('v4.7 player controls Hide on the lyrics screen', ev(vp, "document.querySelector('#player').classList.contains('ctl-hide')") and vp.locator('#player .tr').is_hidden())
+    vp.click('#sheet [data-a=lyrctl][data-v=auto]'); vp.click('#sheet [data-a=lyrsync]'); vp.wait_for_timeout(150); vp.click('#sheet [data-a=lyroff][data-v="0.5"]'); vp.wait_for_timeout(150)
+    check('v4.7 per-song lyrics sync offset', ev(vp, "__luma.S.queue[__luma.S.qi].lyrOff") == 0.5); ev(vp, "document.querySelector('#sheet [data-a=closesheet]').click()")
+    vp.click('#player .lytools [data-a=karaoke]'); vp.wait_for_timeout(200); vp.click('#sheet [data-a=vmode][data-v=instrumental]'); vp.wait_for_timeout(200)
+    check('v4.7 karaoke sheet: Instrumental + vocal level slider', ev(vp, '__luma.eng.vmode') == 'instrumental' and vp.locator('#sheet [data-vlevel]').count() == 1)
+    ev(vp, "document.querySelector('#sheet [data-a=vmode][data-v=off]').click()"); ev(vp, "document.querySelector('#sheet [data-a=closesheet]').click()"); vp.wait_for_timeout(200)
+    # karaoke DSP measured per output channel
+    ev(vp, "__luma.playList(__luma.S.tracks.filter(x=>x.name==='ks.wav'),0,{source:'t'})"); vp.wait_for_timeout(1500)
+    meas = """async (m) => { const e = __luma.eng, c = e.ctx; if (!e._tap) { const sp = c.createChannelSplitter(2); e.master.connect(sp); e._tap = [0, 1].map(i => { const a = c.createAnalyser(); a.fftSize = 8192; a.smoothingTimeConstant = 0; sp.connect(a, i); return a; }); }
+      e.setVocalMode(m, 0); await new Promise(r => setTimeout(r, 1200)); const a = new Float32Array(e._tap[0].frequencyBinCount); e._tap[0].getFloatFrequencyData(a);
+      const bin = f => { const k = Math.round(f / (c.sampleRate / 2) * a.length); return Math.max(a[k - 1], a[k], a[k + 1]); }; return { b60: bin(60), s300: bin(300), v1k: bin(1000) }; }"""
+    off = vp.evaluate(meas, 'off'); ins = vp.evaluate(meas, 'instrumental'); voc = vp.evaluate(meas, 'vocal'); vp.evaluate(meas, 'off')
+    check('v4.7 Instrumental removes the centred voice (>40 dB) and keeps bass + side instruments', off['v1k'] - ins['v1k'] > 40 and abs(off['s300'] - ins['s300']) < 3 and abs(off['b60'] - ins['b60']) < 3, (off, ins))
+    check('v4.7 Vocals only keeps the centred voice and removes side instruments', abs(off['v1k'] - voc['v1k']) < 8 and voc['s300'] < off['s300'] - 60, (off, voc))
+    tid = ev(vp, '__luma.S.queue[__luma.S.qi].id')
+    ev(vp, f"__luma.openSongSheet(__luma.S.queue[__luma.S.qi])"); vp.wait_for_timeout(200)
+    check('v4.7 More sheet has a Sound group: Equalizer, Tempo and pitch, Vocal / instrumental, Refetch artwork', all(vp.locator(f'#sheet [data-a=sact][data-v={v}]').count() == 1 for v in ['eq', 'tempo', 'karaoke', 'refetchart']))
+    vp.click('#sheet [data-a=sact][data-v=eq]'); vp.wait_for_timeout(200); vp.click('#sheet [data-a=eqpick][data-v=Dance]'); vp.wait_for_timeout(150)
+    check('v4.7 Equalizer sheet: presets + 10 band sliders', ev(vp, '__luma.eng.eq[0].gain.value') == 6 and vp.locator('#sheet .eqv input[type=range]').count() == 10)
+    vp.click('#sheet [data-a=eqreset]'); ev(vp, "document.querySelector('#sheet [data-a=closesheet]').click()"); ev(vp, f"__luma.openSongSheet(__luma.S.queue[__luma.S.qi])"); vp.wait_for_timeout(150)
+    vp.click('#sheet [data-a=sact][data-v=tempo]'); vp.wait_for_timeout(200); vp.click('#modal [data-a=temposet][data-v="1.25"]'); vp.wait_for_timeout(150)
+    check('v4.7 Tempo and pitch dialog: tempo chips + pitch chips', abs(ev(vp, '__luma.eng.deck.playbackRate') - 1.25) < .01 and vp.locator('#modal [data-a=pitchset]').count() == 5)
+    vp.click('#modal [data-a=tempreset]'); vp.wait_for_timeout(150); vp.click('#modal [data-a=closemodal]')
+    ev(vp, f"__luma.openSongSheet(__luma.S.queue[__luma.S.qi])"); vp.wait_for_timeout(150); vp.click('#sheet [data-a=sact][data-v=info]'); vp.wait_for_timeout(500); vp.click('#sheet [data-a=dettab][data-v=details]'); vp.wait_for_timeout(200)
+    check('v4.7 Details sheet: Information / Details / Numbers with codec + sample rate from the file', vp.locator('#sheet [data-a=dettab]').count() == 3 and 'WAV (PCM)' in vp.inner_text('#sheet') and '48000 Hz' in vp.inner_text('#sheet'), vp.inner_text('#sheet')[:200])
+    ev(vp, "document.querySelector('#sheet [data-a=closesheet]').click()"); vp.click('#player [data-a=ptab][data-v=song]'); vp.wait_for_timeout(200)
+    check('v4.7 Now Playing: karaoke pill between sleep timer and lyrics', vp.locator('#player .pbottom [data-a=karaoke]').count() == 1)
+    vp.click('#player [data-a=closeplayer]'); vp.wait_for_timeout(200)
+    ev(vp, "__luma.go('settings','appearance')"); vp.wait_for_timeout(200); ok1 = 'Liquid Glass' in vp.inner_text('#view') and vp.locator('[data-a47=noblur]').count() == 1
+    vp.click('[data-a47=noblur]'); vp.wait_for_timeout(200); ok2 = ev(vp, "document.documentElement.classList.contains('no-glass')")
+    check('v4.7 Appearance: Liquid Glass group, Disable blur effects works', ok1 and ok2)
+    ev(vp, "__luma.go('settings','lyrics')"); vp.wait_for_timeout(200); t1 = vp.inner_text('#view')
+    ev(vp, "__luma.go('settings','integration')"); vp.wait_for_timeout(200)
+    check('v4.7 settings: lyrics providers + translation, AI integration with a local key field', 'NetEase' in t1 and 'Better Lyrics' in t1 and 'Translate to' in t1 and vp.locator('#ai-key').count() == 1)
+    ev(vp, "__luma.go('stats')"); vp.wait_for_timeout(200); check('v4.7 stats period selector', vp.locator('[data-a=statsper]').count() == 5)
+    check('v4.7 session: no page errors', not verr, verr[:3])
+    vctx.close()
     nctx = b.new_context(viewport={'width': 412, 'height': 915}); nctx.add_init_script("window.Capacitor={isNativePlatform:()=>true,Plugins:{App:{addListener:(n,f)=>{if(n==='backButton'){window.__backEv=n;window.__back=f;}else{(window.__ls=window.__ls||{})[n]=f;}},exitApp:()=>{window.__exited=1}},StatusBar:{setOverlaysWebView:async()=>{},setBackgroundColor:async o=>{window.__sb=o.color},setStyle:async o=>{window.__sbs=o.style}}}};")
     npg = nctx.new_page(); npg.goto(BASE); npg.wait_for_selector('#app:not([hidden])'); npg.wait_for_timeout(800)
     if npg.locator('[data-a=onb2]').count(): npg.click('[data-a=onb2]')

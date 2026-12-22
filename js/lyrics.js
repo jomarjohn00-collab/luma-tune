@@ -108,7 +108,8 @@ export async function neteaseCandidates(tr, get, max = 3) {
 }
 export async function lrclibCandidates(tr, f = fetch) {
   const q = lrcQuery(tr); if (!q.track) return []; const seen = new Set(), raw = [];
-  const add = l => (Array.isArray(l) ? l : [l]).forEach(x => { if (x && x.id != null && !seen.has(x.id)) { seen.add(x.id); raw.push(x); } });
+  const key = x => x.id != null ? 'i' + x.id : JSON.stringify([x.trackName || x.name, x.artistName, x.duration, (x.syncedLyrics || x.plainLyrics || '').length]);
+  const add = l => (Array.isArray(l) ? l : [l]).forEach(x => { if (x && (x.syncedLyrics || x.plainLyrics || x.instrumental) && !seen.has(key(x))) { seen.add(key(x)); raw.push(x); } });
   const j = async u => { try { const r = await f(u); return r.ok ? await r.json() : null; } catch { return null; } };
   if (q.artist && q.duration) add(await j(`https://lrclib.net/api/get?track_name=${enc(q.track)}&artist_name=${enc(q.artist)}&duration=${q.duration}`));
   add(await j(`https://lrclib.net/api/search?track_name=${enc(q.track)}${q.artist ? '&artist_name=' + enc(q.artist) : ''}`) || []);
@@ -116,7 +117,7 @@ export async function lrclibCandidates(tr, f = fetch) {
   if (raw.length < 2 && bare && bare !== q.track) add(await j(`https://lrclib.net/api/search?track_name=${enc(bare)}${q.artist ? '&artist_name=' + enc(q.artist) : ''}`) || []);
   if (!raw.length) add(await j(`https://lrclib.net/api/search?q=${enc([bare || q.track, q.artist].filter(Boolean).join(' '))}`) || []);
   return raw.filter(x => !x.instrumental && (x.syncedLyrics || x.plainLyrics)).slice(0, 12).map(x => {
-    const text = x.syncedLyrics || x.plainLyrics; return { source: 'LRCLIB', id: 'lrclib' + x.id, title: x.trackName || x.name || '', artist: x.artistName || '', album: x.albumName || '', duration: +x.duration || 0, text, synced: !!x.syncedLyrics, words: hasWords(x.syncedLyrics) };
+    const text = x.syncedLyrics || x.plainLyrics; return { source: 'LRCLIB', id: 'lrclib' + (x.id ?? key(x)), title: x.trackName || x.name || q.track, artist: x.artistName || '', album: x.albumName || '', duration: +x.duration || 0, text, synced: !!x.syncedLyrics, words: hasWords(x.syncedLyrics) };
   });
 }
 export async function betterLyricsCandidates(tr, get) {
@@ -227,6 +228,9 @@ export function romanizeKana(s) {
   }
   return out;
 }
+// Cheap check so English lyrics are not sent to a translator just to learn they are already English.
+const EN_WORDS = new Set('the you and i me my to a it in is of that on for your be we all love just with this do so no not oh baby what can when like know don\'t i\'m it\'s'.split(' '));
+export function looksEnglish(text) { const w = String(text || '').toLowerCase().match(/[a-z']+/g) || []; if (w.length < 8 || /[^\x00-\x7f\u2018\u2019\u2014\u2026]/.test(text)) return false; return w.filter(x => EN_WORDS.has(x)).length / w.length >= .18; }
 export const needsRoman = lines => !!detectScript((lines || []).join(' '));
 export function romanizeLocal(line) { const sc = detectScript(line); if (sc === 'ko') return romanizeHangul(line); if (sc === 'ja' && !/[\u4e00-\u9fff]/.test(line)) return romanizeKana(line); return ''; }
 const gtxRm = async (text, f) => { const r = await f(`${GTX}/single?client=dict-chrome-ex&sl=auto&tl=en&dt=rm&q=${enc(text)}`); if (!r.ok) throw new Error('Google ' + r.status); const j = await r.json(); return (j?.[0] || []).map(x => Array.isArray(x) ? x[3] : null).filter(x => typeof x === 'string').join(' '); };
