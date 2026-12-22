@@ -2,6 +2,7 @@ name: Build Android APK
 on:
   workflow_dispatch: {}
   push: { tags: ['v*'] }
+permissions: { contents: write }   # v4.3: lets a tag build attach its APK to the GitHub release
 jobs:
   apk:
     runs-on: ubuntu-latest
@@ -41,6 +42,14 @@ jobs:
         with: { name: luma-tune-debug-apk, path: android/app/build/outputs/apk/debug/app-debug.apk, if-no-files-found: error }
       - uses: actions/upload-artifact@v4
         with: { name: luma-tune-release-unsigned-apk, path: android/app/build/outputs/apk/release/app-release-unsigned.apk, if-no-files-found: error }
+      - name: Attach the APK to the GitHub release (tag builds only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          TAG="${GITHUB_REF_NAME}"; V="${TAG#v}"; SHORT="${V%.*}"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "LUMA-TUNE-v${SHORT}.apk"
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "LUMA TUNE $TAG" --notes "Android APK: LUMA-TUNE-v${SHORT}.apk"
+          gh release upload "$TAG" "LUMA-TUNE-v${SHORT}.apk" --clobber --repo "$GITHUB_REPOSITORY"
       # ---- Optional signed release (runs only when the signing secrets exist) ----
       - name: Build signed release AAB + APK
         if: env.HAS_KEYSTORE == 'true'

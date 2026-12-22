@@ -1,5 +1,5 @@
 {
- "version": "4.2.0",
+ "version": "4.3.0",
  "released": "2026-12-22",
- "notes": "YouTube Music first (official player): Quick picks, Trending, Christmas hits and 14 genre & mood pages. Liquid glass redesign, many more settings, Library tabs, downloads for Audius songs, instant accounts."
+ "notes": "Black Liquid Glass default, new logo, artwork-only player, background playback with lock-screen controls, real offline downloads (Audius), automatic synced lyrics (Better Lyrics + LRCLIB), new Library home, many fixes."
 }

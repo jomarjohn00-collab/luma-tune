@@ -21,3 +21,10 @@ if (existsSync(manifest)) { let m = readFileSync(manifest, 'utf8');
 `; const i = m.indexOf('</activity>'); if (i < 0) { console.error('MainActivity not found in AndroidManifest.xml'); process.exit(1); } m = m.slice(0, i) + filter + '        ' + m.slice(i); writeFileSync(manifest, m); }
   if (!m.includes('android:launchMode')) writeFileSync(manifest, readFileSync(manifest, 'utf8').replace(/<activity\b/, '<activity android:launchMode="singleTask"'));
   console.log('Android auth deep link (com.lumatune.app://auth-callback) applied'); }
+// v4.3: background playback. The MediaSession plugin runs a foreground service of type "mediaPlayback" while music plays, so the
+// WebView keeps playing with the screen off / app in the background and Android shows the media notification + lock-screen controls.
+// Android 14 (targetSdk 34) requires FOREGROUND_SERVICE_MEDIA_PLAYBACK for that service type; POST_NOTIFICATIONS covers Android 13+.
+if (existsSync(manifest)) { let m = readFileSync(manifest, 'utf8'); const perms = ['android.permission.FOREGROUND_SERVICE', 'android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK', 'android.permission.WAKE_LOCK', 'android.permission.POST_NOTIFICATIONS'];
+  const add = perms.filter(p => !m.includes(`android:name="${p}"`)).map(p => `    <uses-permission android:name="${p}" />`).join('\n');
+  if (add) { m = m.replace(/(<manifest\b[^>]*>)/, `$1\n${add}`); writeFileSync(manifest, m); }
+  console.log('Android background-playback permissions applied'); }

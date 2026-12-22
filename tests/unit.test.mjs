@@ -129,10 +129,10 @@ test('V4 pitch shift handles chords (two tones keep their interval)', () => {
 test('V4 pitch shift is fast enough for real time (>= 10x on this machine, both frame sizes)', () => {
   for (const fr of [2048, 1024]) { const x = sine(440, SR * 4); const t0 = performance.now(); shift(5, x, fr); const ms = performance.now() - t0; assert.ok(4000 / ms >= 10, `frame ${fr}: ${(4000 / ms).toFixed(1)}x real time`); }
 });
-test('package + app version are 4.2.0', () => {
-  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.2.0');
-  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.2\.0'/);
-  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.2\.0'/);
+test('package + app version are 4.3.0', () => {
+  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.3.0');
+  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.3\.0'/);
+  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.3\.0'/);
   assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'owner_email', 'jomarjohn00@gmail\.com'/);
 });
 test('V4 no secrets in frontend files', () => {
@@ -143,7 +143,7 @@ test('V4 no secrets in frontend files', () => {
 import * as F from '../js/features.js';
 
 import { FIL } from '../js/i18n-fil.js';
-test('v4.2 version constant', () => { assert.equal(F.APP_VERSION, '4.2.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.2.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.2\.0/); assert.equal(JSON.parse(readFileSync(new URL('../version.json', import.meta.url))).version, '4.2.0'); });
+test('v4.3 version constant', () => { assert.equal(F.APP_VERSION, '4.3.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.3.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.3\.0/); assert.equal(JSON.parse(readFileSync(new URL('../version.json', import.meta.url))).version, '4.3.0'); });
 test('performance presets set every option and map to <html> classes', () => {
   for (const n of ['battery', 'balanced', 'high']) { const p = F.applyPreset(n); assert.equal(F.presetOf(p), n); F.PERF_KEYS.forEach(k => assert.ok(k in p, k)); }
   const bat = F.perfClasses(F.applyPreset('battery')); assert.ok(bat.includes('no-glass') && bat.includes('reduce-motion') && bat.includes('no-anim-bg') && bat.includes('perf-battery'));

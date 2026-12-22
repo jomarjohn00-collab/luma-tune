@@ -1,4 +1,18 @@
-# LUMA TUNE v4.2 — PLAY. DISCOVER. FEEL.
+# LUMA TUNE v4.3 — PLAY. DISCOVER. FEEL.
+
+## What's new in 4.3.0
+| Area | 4.3 |
+|---|---|
+| Look | **Black Liquid Glass** default: pure `#000`, charcoal translucent glass, thin silver edges, silver accent. Accent / glass / blur / theme stay customizable; a purple theme someone picked on purpose is kept. New logo + app icons. |
+| Player | Square **album artwork is the hero everywhere** (player, mini player, lock screen). YouTube 16:9 thumbnails are centre-cropped to the square cover. |
+| YouTube rules | The official IFrame player must stay visible (≥200×200) while a YouTube song plays, so it sits in a small card under the controls (or at the end of the page when Now Playing is closed) — never as the hero and never floating over content. YouTube songs cannot play in the background or be downloaded; they pause in the background and **resume automatically** when you return. When an exact free Audius version exists, the app offers it (and can switch to it in the background). No stream extraction. |
+| Background play | Android media notification + lock-screen controls via `@jofr/capacitor-media-session` (foreground `mediaPlayback` service). Audius, downloaded and imported songs keep playing with the screen off. |
+| Offline | Audius downloads are stored in IndexedDB **with a square artwork copy**, play with no network, and show in Library → Offline and the Downloads tab. |
+| Lyrics | Automatic: **Better Lyrics API** (word-synced, Android app only — it sends no CORS headers) → **LRCLIB** (line-synced; retries with the bare title for covers/versions). Smooth line-by-line highlighting. |
+| Library / nav | ArchiveTune-style Library home (Liked songs, Offline, Cached, Most played, Top 50). 5 tabs: Home, Search, Library, Downloads, Profile. New **Artist page** (YouTube channel via the official Data API, or Audius profile). |
+| Resume | Reopening the app continues the last song at the same second (Settings → Player → Resume last song on open). |
+| Fixes | YouTube video floating over Library/Admin, song menu overflowing the screen, empty volume bar, toast covering controls, "Working" maintenance pill, admin tabs cut off, duplicated "Now Playing" label, unreachable Library home. |
+
 
 ## What's new in 4.2.0
 | Area | 4.2 |

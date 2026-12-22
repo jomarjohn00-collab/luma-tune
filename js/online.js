@@ -1,4 +1,4 @@
-// LUMA TUNE v4.2.0 — online catalog. YouTube Music is the PRIMARY source (official Data API v3 + official IFrame Player only);
+// LUMA TUNE v4.3.0 — online catalog. YouTube Music is the PRIMARY source (official Data API v3 + official IFrame Player only);
 // Audius is the secondary source for full songs that may be downloaded.
 // • Audius public API: full-length, free and legal streams from independent artists (https://api.audius.co). Offline downloads allowed
 //   only for tracks the API marks streamable and not gated.
@@ -36,7 +36,7 @@ export const auPlayable = x => !!x && x.is_streamable !== false && !x.is_delete 
 export function auTrack(x) {
   if (!auPlayable(x)) return null; const a = x.artwork || {};
   return { id: 'au' + x.id, key: 'au' + x.id, auId: x.id, source: 'audius', title: String(x.title || 'Untitled').trim(), artist: String(x.user?.name || 'Audius artist').trim(), album: 'Audius', genre: x.genre || '', mood: x.mood || '',
-    duration: +x.duration || 0, artwork: a['480x480'] || a['150x150'] || a['1000x1000'] || '', url: auStreamUrl(x.id), dlOk: true, link: x.permalink ? 'https://audius.co' + x.permalink : '', added: Date.now() };
+    duration: +x.duration || 0, artwork: a['480x480'] || a['150x150'] || a['1000x1000'] || '', url: auStreamUrl(x.id), dlOk: true, auUser: x.user?.id || '', link: x.permalink ? 'https://audius.co' + x.permalink : '', added: Date.now() };
 }
 export const auTracks = l => (l || []).map(auTrack).filter(Boolean);
 export const auTrending = (genre, opts = {}, f) => au('/tracks/trending', { genre, time: opts.time || 'week', limit: opts.limit || 30 }, f).then(auTracks);
@@ -77,7 +77,7 @@ export const ytKey = () => String(W.LUMA_CONFIG?.YT_API_KEY || '').trim();
 export const ytEnabled = () => !!ytKey();
 export function ytTrack(v) {
   const sn = v.snippet || {}; const { title, artist } = cleanTitle(sn.title, sn.channelTitle); const th = sn.thumbnails || {};
-  return { id: 'yt' + v.id, key: 'yt' + v.id, ytId: v.id, source: 'youtube', title, artist, rawTitle: decodeEntities(sn.title), channel: decodeEntities(sn.channelTitle || ''), album: 'YouTube', genre: '', duration: parseISODuration(v.contentDetails?.duration),
+  return { id: 'yt' + v.id, key: 'yt' + v.id, ytId: v.id, source: 'youtube', title, artist, rawTitle: decodeEntities(sn.title), channel: decodeEntities(sn.channelTitle || ''), chId: sn.channelId || '', album: 'YouTube', genre: '', duration: parseISODuration(v.contentDetails?.duration),
     artwork: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`, link: 'https://music.youtube.com/watch?v=' + v.id, dlOk: false, added: Date.now() };
 }
 // Quota: the key's daily quota is shared by everyone. A 403 quotaExceeded pauses live YouTube calls until the quota resets
@@ -154,19 +154,100 @@ export class YTDeck extends EventTarget {
 
 /* ---------------- LRCLIB ---------------- */
 export const lrcQuery = tr => ({ track: tr.source === 'youtube' ? cleanTitle(tr.rawTitle || tr.title, tr.artist).title : tr.title, artist: tr.artist === 'Unknown artist' || tr.artist === 'YouTube' ? '' : tr.artist, duration: Math.round(tr.fullDuration || tr.duration || 0) });
+// v4.3: "Song (Acoustic Blues Version)" / "Song - Remastered 2011" / "Song [Live]" -> "Song". Used as a second LRCLIB attempt.
+export const bareTitle = s => String(s || '').replace(/\s*[(\[【][^)\]】]*[)\]】]/g, '').replace(/\s+[-–—]\s+.*$/, '').replace(/\s*\b(?:ft|feat|featuring)\.?\s.*$/i, '').replace(/\s{2,}/g, ' ').trim();
 // prefer synced lyrics whose duration is within ~3 s, then any synced, then plain.
 export function pickLyrics(list, dur) {
   const l = (Array.isArray(list) ? list : [list]).filter(x => x && !x.instrumental && (x.syncedLyrics || x.plainLyrics)); if (!l.length) return null;
   const near = x => dur && x.duration && Math.abs(x.duration - dur) <= 3; const synced = l.filter(x => x.syncedLyrics);
   const best = (dur && synced.find(near)) || synced[0] || l.find(x => x.plainLyrics); if (!best) return null;
-  return best.syncedLyrics ? { text: best.syncedLyrics, synced: true, exact: !!near(best) } : { text: best.plainLyrics, synced: false, exact: false };
+  return best.syncedLyrics ? { text: best.syncedLyrics, synced: true, exact: !!near(best), source: 'LRCLIB' } : { text: best.plainLyrics, synced: false, exact: false, source: 'LRCLIB' };
 }
 export async function lrclibLookup(tr, f = fetch) {
   const q = lrcQuery(tr); if (!q.track) return null; const enc = encodeURIComponent;
   if (q.artist && q.duration) { try { const r = await f(`https://lrclib.net/api/get?track_name=${enc(q.track)}&artist_name=${enc(q.artist)}&duration=${q.duration}`); if (r.ok) { const p = pickLyrics([await r.json()], q.duration); if (p) return p; } } catch { } }
   const r = await f(`https://lrclib.net/api/search?track_name=${enc(q.track)}${q.artist ? '&artist_name=' + enc(q.artist) : ''}`); if (!r.ok) throw new Error('LRCLIB ' + r.status);
   let list = await r.json(); if (!list.length && q.artist) { const r2 = await f(`https://lrclib.net/api/search?q=${enc(q.track + ' ' + q.artist)}`); if (r2.ok) list = await r2.json(); }
+  // v4.3: covers / versions ("Jika Itu Yang Terbaik (Acoustic Blues Version)") — retry with the bare title
+  const bare = bareTitle(q.track); if (!list.length && bare && bare !== q.track) { const r3 = await f(`https://lrclib.net/api/search?track_name=${enc(bare)}${q.artist ? '&artist_name=' + enc(q.artist) : ''}`); if (r3.ok) list = await r3.json(); if (!list.length) { const r4 = await f(`https://lrclib.net/api/search?q=${enc((bare + ' ' + q.artist).trim())}`); if (r4.ok) list = await r4.json(); } }
   return pickLyrics(list, q.duration);
+}
+/* ---------------- Better Lyrics API (the source behind the "Better Lyrics" YouTube Music extension) ----------------
+   Free public API https://api.betterlyrics.org (docs.betterlyrics.org). Returns Apple-style TTML with syllable timing.
+   It sends no CORS headers, so it is only called from the Android app through Capacitor's native HTTP (never from the web page). */
+const tsec = v => { const p = String(v || '0').split(':').map(Number); return p.reduce((a, x) => a * 60 + x, 0); };
+const lrcStamp = (s, br = '[]') => { s = Math.max(0, s); const m = Math.floor(s / 60), r = s - m * 60; return br[0] + String(m).padStart(2, '0') + ':' + r.toFixed(2).padStart(5, '0') + br[1]; };
+const xmlText = s => decodeEntities(String(s).replace(/<[^>]+>/g, ''));
+// TTML -> Enhanced LRC ([mm:ss.xx]<mm:ss.xx>word <mm:ss.xx>word). Background vocals (role x-bg) are skipped. Pure string parsing (works in Node tests).
+export function ttmlToLRC(ttml) {
+  const body = String(ttml || ''); const out = [];
+  for (const pm of body.matchAll(/<p\b([^>]*)>([\s\S]*?)<\/p>/g)) {
+    const begin = /\bbegin="([^"]+)"/.exec(pm[1]); if (!begin) continue; const t0 = tsec(begin[1]);
+    const inner = pm[2].replace(/<span\b[^>]*role="x-bg"[^>]*>[\s\S]*?<\/span>\s*<\/span>|<span\b[^>]*role="x-bg"[^>]*>[\s\S]*?<\/span>/g, '');
+    const spans = [...inner.matchAll(/<span\b([^>]*)>([^<]*)<\/span>(\s*)/g)].filter(m => /\bbegin="/.test(m[1]));
+    if (spans.length) { const words = spans.map(m => lrcStamp(tsec(/\bbegin="([^"]+)"/.exec(m[1])[1]), '<>') + decodeEntities(m[2]) + (m[3] ? ' ' : '')).join('').trimEnd(); out.push(lrcStamp(t0) + words); }
+    else { const tx = xmlText(inner).replace(/\s+/g, ' ').trim(); if (tx) out.push(lrcStamp(t0) + tx); }
+  }
+  return out.join('\n');
+}
+export const BL_API = 'https://api.betterlyrics.org/getLyrics';
+export const blUrl = (tr, album = '') => { const q = lrcQuery(tr); const u = new URL(BL_API); u.searchParams.set('s', q.track); u.searchParams.set('a', q.artist); u.searchParams.set('al', album || (tr.album && !/^(YouTube|Audius)$/.test(tr.album) ? tr.album : '')); u.searchParams.set('d', String(q.duration || 0)); return u.toString(); };
+// get(url) -> parsed JSON or null. Throws nothing.
+export async function betterLyricsLookup(tr, get) {
+  const q = lrcQuery(tr); if (!q.track || !q.artist || typeof get !== 'function') return null;
+  try { const j = await get(blUrl(tr)); const lrc = j && j.ttml ? ttmlToLRC(j.ttml) : ''; if (lrc && lrc.split('\n').length >= 3) return { text: lrc, synced: true, exact: true, source: 'Better Lyrics' }; } catch { }
+  return null;
+}
+// Order: Better Lyrics (native app only, word-synced) -> LRCLIB (line-synced, CORS-friendly, also on the web).
+export async function lyricsLookup(tr, { f = fetch, nativeGet = null } = {}) {
+  const b = nativeGet ? await betterLyricsLookup(tr, nativeGet) : null; if (b) return b;
+  return lrclibLookup(tr, f);
+}
+
+/* ---------------- YouTube -> Audius match (free full song that may play in the background and be downloaded) ---------------- */
+const norm = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// Strict: same bare title, artist overlaps, duration within 6 s (when both known). Covers/remixes are rejected.
+export function audiusMatch(yt, list) {
+  const t = norm(bareTitle(lrcQuery(yt).track)), a = norm(yt.artist); if (!t) return null;
+  return (list || []).find(x => { if (!x || x.source !== 'audius') return false; const xt = norm(bareTitle(x.title)), xa = norm(x.artist);
+    if (xt !== t) return false; if (/\b(cover|remix|karaoke|instrumental|nightcore|sped up|slowed)\b/.test(norm(x.title)) && !/\b(cover|remix)\b/.test(norm(yt.rawTitle || yt.title))) return false;
+    if (a && a !== 'youtube' && !(xa.includes(a) || a.includes(xa))) return false; if (yt.duration && x.duration && Math.abs(yt.duration - x.duration) > 6) return false; return true; }) || null;
+}
+
+
+/* ---------------- v4.3 Artist page ----------------
+   YouTube: official Data API only (channels + search inside the channel). YouTube Music's private "browse" endpoint is not used.
+   Quota: channels.list 1 unit, channel search 100, song search 100, uploads 1+1. The app caches each artist for 3 days. */
+const fmtCount = n => { n = +n || 0; return n >= 1e9 ? (n / 1e9).toFixed(n >= 1e10 ? 0 : 1).replace(/\.0$/, '') + 'B' : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 1 : 2).replace(/\.?0+$/, '') + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1).replace(/\.0$/, '') + 'K' : String(n); };
+export { fmtCount };
+const nameEq = (a, b) => norm(String(a).replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/i, '')) === norm(b);
+export async function ytArtist(name, chId = '', f = fetch) {
+  if (!ytKey() || !name) return null; let ids = chId ? [chId] : [];
+  if (!ids.length || !nameEq((await ytGet(`channels?part=snippet&id=${encodeURIComponent(chId)}`, f)).items?.[0]?.snippet?.title || '', name)) {
+    const s = await ytGet(`search?part=snippet&type=channel&maxResults=6&q=${encodeURIComponent(name)}`, f); ids = [...new Set([...ids, ...(s.items || []).map(x => x.id?.channelId || x.snippet?.channelId).filter(Boolean)])]; }
+  if (!ids.length) return null;
+  const c = await ytGet(`channels?part=snippet,statistics,brandingSettings,contentDetails&id=${ids.slice(0, 10).join(',')}`, f); const ch = c.items || [];
+  const subs = x => +x.statistics?.subscriberCount || 0; const same = ch.filter(x => nameEq(x.snippet?.title, name));
+  const topic = same.find(x => /-\s*Topic$/i.test(x.snippet?.title || '')); const main = same.filter(x => x !== topic).sort((a, b) => subs(b) - subs(a))[0] || topic || ch[0];
+  if (!main) return null; const th = main.snippet?.thumbnails || {}; const photo = (th.high?.url || th.medium?.url || th.default?.url || '').replace(/=s\d+-/, '=s1200-');
+  const songCh = topic || main; let top = [], latest = null;
+  try { const sr = await ytGet(`search?part=snippet&type=video&order=viewCount&maxResults=20&channelId=${encodeURIComponent(songCh.id)}`, f); top = await ytVideos((sr.items || []).map(x => x.id?.videoId).filter(Boolean), f, 900); top = top.filter(t => !isCompilation(t.rawTitle)); } catch (e) { if (e.quota) throw e; }
+  try { const up = songCh.contentDetails?.relatedPlaylists?.uploads; if (up) { const l = await ytPlaylist(up, 12, f); latest = l[0] || null; if (!top.length) top = l; } } catch { }
+  top.forEach(t => { if (topic && t.chId === topic.id) t.artist = name; });
+  return { source: 'youtube', id: main.id, name: decodeEntities(String(main.snippet?.title || name).replace(/\s*-\s*Topic$/i, '')), photo, banner: main.brandingSettings?.image?.bannerExternalUrl || '',
+    bio: decodeEntities(main.snippet?.description || main.brandingSettings?.channel?.description || '').trim(), subscribers: main.statistics?.hiddenSubscriberCount ? 0 : subs(main), videos: +main.statistics?.videoCount || 0,
+    top, latest, albums: [], related: [], link: `https://music.youtube.com/channel/${main.id}` };
+}
+export async function auArtist(nameOrId, byId = false, f = fetch) {
+  let u = null;
+  if (byId) u = await au(`/users/${encodeURIComponent(nameOrId)}`, {}, f);
+  else { const l = await au('/users/search', { query: nameOrId, limit: 8 }, f); u = l.find(x => nameEq(x.name, nameOrId)) || null; }
+  if (!u || Array.isArray(u)) return null; const id = u.id;
+  const [top, albums, related, newest] = await Promise.all([auUserTracks(id, f).catch(() => []), au(`/users/${encodeURIComponent(id)}/albums`, {}, f).then(l => l.map(auPl)).catch(() => []), au(`/users/${encodeURIComponent(id)}/related`, { limit: 10 }, f).catch(() => []), au(`/users/${encodeURIComponent(id)}/tracks`, { limit: 1, sort: 'date' }, f).then(auTracks).catch(() => [])]);
+  const pic = u.profile_picture || {}, cov = u.cover_photo || {};
+  return { source: 'audius', id, name: u.name, handle: u.handle, photo: pic['1000x1000'] || pic['480x480'] || pic['150x150'] || '', banner: cov['2000x'] || cov['640x'] || '', bio: String(u.bio || '').trim(), followers: u.follower_count || 0,
+    songs: u.track_count || top.length, albumCount: u.album_count || albums.length, top, latest: newest[0] || null, albums, link: u.handle ? 'https://audius.co/' + u.handle : '',
+    related: (related || []).map(r => ({ id: r.id, name: r.name, art: r.profile_picture?.['150x150'] || r.profile_picture?.['480x480'] || '', followers: r.follower_count || 0 })) };
 }
 
 /* ---------------- sync of online track metadata ---------------- */

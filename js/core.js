@@ -145,7 +145,7 @@ export const EQ_PRESETS = {
   Vocal: [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1], Rock: [5, 4, 2, 0, -1, -1, 1, 3, 4, 5], Pop: [-1, 1, 3, 4, 3, 0, -1, -1, 1, 2],
   Jazz: [3, 2, 1, 2, -2, -2, 0, 1, 2, 3], Electronic: [5, 4, 1, 0, -2, 2, 1, 2, 4, 5], Classical: [4, 3, 2, 1, -1, -1, 0, 2, 3, 4]
 };
-export const ACCENTS = ['#8b5cf6', '#3b82f6', '#d946ef', '#ef4444', '#f97316', '#84cc16', '#14b8a6'];
+export const ACCENTS = ['#d4d4d8', '#8b5cf6', '#3b82f6', '#ef4444', '#22c55e', '#ec4899', '#f97316', '#14b8a6']; // v4.3: silver first (Black Liquid Glass default)
 
 /* ---------- V4: queue editing ---------- */
 export function moveItem(arr, from, to) { const a = [...arr]; if (from < 0 || from >= a.length) return a; to = clamp(to, 0, a.length - 1); const [x] = a.splice(from, 1); a.splice(to, 0, x); return a; }
