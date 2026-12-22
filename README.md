@@ -1,4 +1,12 @@
-# LUMA TUNE v4.4 — PLAY. DISCOVER. FEEL.
+# LUMA TUNE v4.5 — PLAY. DISCOVER. FEEL.
+
+## What's new in 4.5.0
+| Area | 4.5 |
+|---|---|
+| Downloads page | Two tabs, **Downloaded** and **In progress**. Downloaded: songs · total MB, sort (recently downloaded, A–Z, artist, album, size, duration), group by Songs / Albums / Artists / Playlists, search. In progress: progress ring, Pause all / Resume all / Retry failed / Cancel all, per-song progress, speed, time left and the **real error reason** (HTTP 403/404/429/5xx, no internet, storage full, not audio). |
+| Download manager | Persistent queue (survives restarts), 1–4 downloads at once, pause/resume, automatic retry with back-off (up to 3 tries) for recoverable errors, Wi-Fi-only option, duplicate detection, a song is only marked downloaded after its size and audio signature check. **No download limit by default.** “Download all” on playlists and song lists queues every downloadable song and reports the ones that can't be downloaded. |
+| Lyrics | Apple-Music-style: the current line is bright and fills **word by word**, past lines dim, upcoming lines soft. Line-synced lyrics (LRCLIB) get estimated word timing; real word timing (Better Lyrics / Enhanced LRC) is used as is. Sync now runs on a smooth clock, so lyrics stay on time with YouTube's coarse player time too. |
+| YouTube | Still no downloads or audio extraction (YouTube's terms). “Find a free MP3” searches Audius and Internet Archive for a version you can keep. |
 
 ## What's new in 4.4.0
 | Area | 4.4 |
