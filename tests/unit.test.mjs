@@ -129,10 +129,10 @@ test('V4 pitch shift handles chords (two tones keep their interval)', () => {
 test('V4 pitch shift is fast enough for real time (>= 10x on this machine, both frame sizes)', () => {
   for (const fr of [2048, 1024]) { const x = sine(440, SR * 4); const t0 = performance.now(); shift(5, x, fr); const ms = performance.now() - t0; assert.ok(4000 / ms >= 10, `frame ${fr}: ${(4000 / ms).toFixed(1)}x real time`); }
 });
-test('package + app version are 4.3.0', () => {
-  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.3.0');
-  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.3\.0'/);
-  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.3\.0'/);
+test('package + app version are 4.4.0', () => {
+  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.4.0');
+  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.4\.0'/);
+  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.4\.0'/);
   assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'owner_email', 'jomarjohn00@gmail\.com'/);
 });
 test('V4 no secrets in frontend files', () => {
@@ -143,7 +143,7 @@ test('V4 no secrets in frontend files', () => {
 import * as F from '../js/features.js';
 
 import { FIL } from '../js/i18n-fil.js';
-test('v4.3 version constant', () => { assert.equal(F.APP_VERSION, '4.3.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.3.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.3\.0/); assert.equal(JSON.parse(readFileSync(new URL('../version.json', import.meta.url))).version, '4.3.0'); });
+test('v4.4 version constant', () => { assert.equal(F.APP_VERSION, '4.4.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.4.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.4\.0/); assert.equal(JSON.parse(readFileSync(new URL('../version.json', import.meta.url))).version, '4.4.0'); });
 test('performance presets set every option and map to <html> classes', () => {
   for (const n of ['battery', 'balanced', 'high']) { const p = F.applyPreset(n); assert.equal(F.presetOf(p), n); F.PERF_KEYS.forEach(k => assert.ok(k in p, k)); }
   const bat = F.perfClasses(F.applyPreset('battery')); assert.ok(bat.includes('no-glass') && bat.includes('reduce-motion') && bat.includes('no-anim-bg') && bat.includes('perf-battery'));
@@ -274,4 +274,16 @@ test('no unofficial YouTube sources anywhere (Innertube, Invidious, Piped, ytdl,
 test('committed yt-shelves.json is valid and covers most genres', () => {
   const j = JSON.parse(readFileSync(new URL('../yt-shelves.json', import.meta.url), 'utf8')); const s = O.shelvesFrom(j);
   assert.ok(Object.keys(s.genres).length >= 12); assert.ok((s.charts.PH || []).length >= 10);
+});
+
+/* ---------------- v4.4 ---------------- */
+test('v4.4 Internet Archive: only CC/public-domain items, best MP3 per track, valid synced metadata', async () => {
+  const OL4 = await import('../js/online.js');
+  const meta = { metadata: { identifier: 'net001', title: 'Night EP', creator: 'Some Artist', licenseurl: 'http://creativecommons.org/licenses/by/3.0/' },
+    files: [{ name: '01 Song.flac', format: 'Flac', source: 'original', length: '200' }, { name: '01 Song.mp3', format: 'VBR MP3', source: 'derivative', original: '01 Song.flac', length: '200' },
+      { name: '01 Song_64kb.mp3', format: '64Kbps MP3', source: 'derivative', original: '01 Song.flac', length: '200' }, { name: 'intro.mp3', format: 'VBR MP3', length: '5' }] };
+  const l = OL4.iaFiles(meta); assert.equal(l.length, 1); assert.equal(l[0].quality, 'VBR MP3'); assert.equal(l[0].source, 'archive'); assert.ok(l[0].dlOk);
+  assert.equal(l[0].url, 'https://archive.org/download/net001/01%20Song.mp3'); assert.ok(OL4.validOnline(l[0])); assert.equal(OL4.mergeOnline([l[0]]).length, 1);
+  assert.equal(OL4.iaFiles({ ...meta, metadata: { ...meta.metadata, licenseurl: '' } }).length, 0, 'no licence = not listed');
+  assert.ok(!OL4.validOnline({ ...l[0], url: 'https://evil.example/x.mp3' }));
 });

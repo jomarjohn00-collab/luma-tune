@@ -70,7 +70,7 @@ insert into setting_defs values
  ('require_owner_mfa','owner',5,'bool')
 on conflict (key) do update set perm = excluded.perm, max_len = excluded.max_len, kind = excluded.kind;
 insert into app_settings(key, value) values ('app_name','LUMA TUNE'),('tagline','PLAY. DISCOVER. FEEL.'),('default_accent','#8b5cf6'),('default_theme','dark'),
- ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.3.0'),('release_notes',''),('maintenance_message',''),
+ ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.4.0'),('release_notes',''),('maintenance_message',''),
  ('ai_system_prompt',''),('ai_rate_per_min','10'),('ai_model',''),('support_email',''),('default_language','en'),('registration_message',''),('require_owner_mfa','false')
 on conflict (key) do nothing;
 update app_settings set value = '4.2.0' where key = 'app_version' and value in ('3.0.0', '4.0.0', '4.1.0', '4.1.1', '');
@@ -228,6 +228,8 @@ begin
   select value into om from app_config where key = 'owner_email';
   select id, email_confirmed_at into u from auth.users where lower(email) = lower(coalesce(om, '')) limit 1;
   o := exists(select 1 from profiles where role = 'owner');
+  -- v4.4: once an owner exists, only the owner sees the details; everyone else (anon or signed in) learns nothing but that.
+  if o and not is_owner() then return jsonb_build_object('owner_exists', true, 'you_are_owner', false); end if;
   return jsonb_build_object('email_configured', om is not null and om like '%@%.%',
     'owner_email_masked', case when om is null then null else left(om, 2) || repeat('*', greatest(position('@' in om) - 3, 1)) || substr(om, position('@' in om)) end,
     'registered', u.id is not null, 'verified', u.id is not null and owner_google_verified(u.id, om), 'google_linked', u.id is not null and owner_google_verified(u.id, om),

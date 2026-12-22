@@ -98,6 +98,8 @@ def main():
     check('verified Google identity for the owner email IS promoted to owner (identity trigger)', one(q('select role from profiles where id=%s', (OWNER,))) == 'owner')
     st = one(as_role(c, OWNER, 'select owner_setup_status()'))
     check('owner_setup_status: verified + role assigned', st and st['verified'] and st['role_assigned'] and st['you_are_owner'], st)
+    st = one(as_role(c, None, 'select owner_setup_status()'))
+    check('v4.4: once an owner exists, anon gets no setup details', st == {'owner_exists': True, 'you_are_owner': False}, st)
     for uid, em in ((ALICE, 'alice@example.com'), (BOB, 'bob@example.com'), (MAL, 'mallory@example.com')):
         c.execute('insert into auth.users(id,email,email_confirmed_at) values (%s,%s,now())', (uid, em))
     # second account with the owner email after owner exists -> not promoted, even with a verified Google identity

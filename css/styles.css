@@ -463,3 +463,23 @@ body[data-page=artist] .top{display:none}body[data-page=artist] .main{padding-to
 .artsrc{text-align:center;margin:18px 0 0}
 .alink{color:inherit;font:inherit;padding:0;text-align:left;cursor:pointer}.alink:hover{text-decoration:underline}
 #toast:not(.show){transition:none}
+/* ---- v4.4: layout fixes, compact YouTube card, download controls, low-end smoothness ---- */
+.t{grid-template-columns:52px minmax(0,1fr) auto}
+.t.rank{grid-template-columns:24px 44px minmax(0,1fr) auto}
+.t>*{min-width:0}
+.qp{grid-auto-columns:calc(100% - 36px);gap:2px 14px;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.qp .t{overflow:hidden}
+.shelf,.chips,.gchips{overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+.ytcard{grid-template-columns:200px minmax(0,1fr);padding:8px;gap:10px}
+.ytinfo b{font-size:.8rem}
+.ytinfo small{font-size:.72rem;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+@media(max-width:420px){.ytcard{grid-template-columns:1fr;justify-items:center;text-align:center}.ytinfo b{justify-content:center}}
+.srct.ia{display:inline-grid;place-items:center;font:700 9px/1 system-ui,sans-serif;letter-spacing:-.02em;color:#e8e8ea;background:rgba(255,255,255,.14);border-radius:4px;padding:2px 3px;margin-right:4px;font-style:normal}
+#toast.act{pointer-events:auto;display:flex;align-items:center;gap:12px}
+#toast .tbtn{font:inherit;font-weight:700;color:inherit;background:rgba(0,0,0,.08);border:0;border-radius:10px;padding:6px 10px;cursor:pointer}
+button.tag[data-a=dlcancel]{cursor:pointer;border:0;font:inherit}
+/* Smooth scrolling on low-end phones: skip painting off-screen sections, no blur/backdrop under perf-battery */
+#main>section,#main .sec{content-visibility:auto;contain-intrinsic-size:auto 320px}
+html.perf-battery *,html.no-glass *{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+html.perf-battery .art,html.perf-battery .tile{box-shadow:none!important}
+html.reduce-motion *{scroll-behavior:auto!important}

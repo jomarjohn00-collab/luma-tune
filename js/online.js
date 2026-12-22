@@ -1,4 +1,4 @@
-// LUMA TUNE v4.3.0 — online catalog. YouTube Music is the PRIMARY source (official Data API v3 + official IFrame Player only);
+// LUMA TUNE v4.4.0 — online catalog. YouTube Music is the PRIMARY source (official Data API v3 + official IFrame Player only);
 // Audius is the secondary source for full songs that may be downloaded.
 // • Audius public API: full-length, free and legal streams from independent artists (https://api.audius.co). Offline downloads allowed
 //   only for tracks the API marks streamable and not gated.
@@ -250,8 +250,47 @@ export async function auArtist(nameOrId, byId = false, f = fetch) {
     related: (related || []).map(r => ({ id: r.id, name: r.name, art: r.profile_picture?.['150x150'] || r.profile_picture?.['480x480'] || '', followers: r.follower_count || 0 })) };
 }
 
+/* ---------------- Internet Archive (v4.4) ---------------- */
+// Second download source: Creative Commons / public-domain audio from archive.org netlabel and open-audio collections.
+// Only items whose uploader set a Creative Commons or public-domain licence are listed, so every track here may legally be
+// streamed and saved for personal offline listening. archive.org sends CORS headers, and its MP3s play in a normal <audio>,
+// so they keep playing in the background like Audius songs. Best MP3 quality is picked per track (320 > VBR > 256 > 192 > 128).
+export const IA_API = 'https://archive.org';
+const IA_LIC = /creativecommons\.org|publicdomain/i;
+const IA_Q = ['320Kbps MP3', 'VBR MP3', '256Kbps MP3', '192Kbps MP3', '160Kbps MP3', '128Kbps MP3', 'MP3', '64Kbps MP3'];
+const iaHash = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } let h2 = 5381; for (let i = 0; i < s.length; i++) h2 = (Math.imul(h2, 33) ^ s.charCodeAt(i)) >>> 0; return h.toString(36) + h2.toString(36); };
+const iaClean = q => String(q || '').replace(/[^\p{L}\p{N}\s'&.-]/gu, ' ').replace(/\b(AND|OR|NOT)\b/g, ' ').replace(/\s+/g, ' ').trim();
+const iaStr = v => decodeEntities(Array.isArray(v) ? v[0] : v || '').trim();
+export function iaFiles(meta, max = 12) {
+  const id = meta?.metadata?.identifier; const lic = iaStr(meta?.metadata?.licenseurl); if (!id || !IA_LIC.test(lic)) return [];
+  const groups = new Map();
+  for (const f of meta.files || []) { const q = IA_Q.indexOf(f.format); if (q < 0 || !/\.mp3$/i.test(f.name || '')) continue; const len = +f.length || (/:/.test(f.length || '') ? f.length.split(':').reduce((a, b) => a * 60 + +b, 0) : 0); if (len && len < 30) continue;
+    const g = (f.original && f.source === 'derivative' ? f.original : f.name).replace(/\.[^.]+$/, ''); const o = groups.get(g); if (!o || q < o.q) groups.set(g, { q, f, len }); }
+  const cover = (meta.files || []).find(f => f.source === 'original' && /^(JPEG|PNG|JPEG Thumb)$/i.test(f.format || '') && /\.(jpe?g|png)$/i.test(f.name || '') && !/spectrogram|waveform/i.test(f.name));
+  const artwork = cover ? `${IA_API}/download/${encodeURIComponent(id)}/${cover.name.split('/').map(encodeURIComponent).join('/')}` : `${IA_API}/services/img/${encodeURIComponent(id)}`;
+  const album = iaStr(meta.metadata.title) || id, artist = iaStr(meta.metadata.creator) || iaStr(meta.metadata.artist) || 'Internet Archive';
+  return [...groups.values()].sort((a, b) => String(a.f.track || '').localeCompare(String(b.f.track || ''), undefined, { numeric: true }) || a.f.name.localeCompare(b.f.name, undefined, { numeric: true })).slice(0, max).map(({ f, len }) => {
+    const key = 'ia' + iaHash(id + '/' + f.name);
+    const title = iaStr(f.title) || f.name.replace(/\.mp3$/i, '').replace(/^\d+[\s._-]+/, '').replace(/_/g, ' ');
+    return { id: key, key, iaId: id, source: 'archive', title, artist: iaStr(f.creator) || iaStr(f.artist) || artist, album, genre: '', duration: Math.round(len) || 0,
+      artwork, url: `${IA_API}/download/${encodeURIComponent(id)}/${f.name.split('/').map(encodeURIComponent).join('/')}`, dlOk: true, quality: f.format, license: lic, link: `${IA_API}/details/${encodeURIComponent(id)}`, added: Date.now() };
+  });
+}
+export async function iaItems(q, rows = 8, f = fetch) {
+  const c = iaClean(q); if (c.length < 2) return [];
+  const u = new URL(IA_API + '/advancedsearch.php'); u.searchParams.set('q', `(${c}) AND mediatype:audio AND (collection:netlabels OR collection:opensource_audio OR collection:audio_music) AND (licenseurl:*creativecommons* OR licenseurl:*publicdomain*)`);
+  for (const k of ['identifier', 'title', 'creator']) u.searchParams.append('fl[]', k); u.searchParams.append('sort[]', 'downloads desc'); u.searchParams.set('rows', rows); u.searchParams.set('output', 'json');
+  const r = await f(u.toString()); if (!r.ok) throw new Error('Archive ' + r.status); return ((await r.json()).response?.docs || []).map(d => d.identifier).filter(Boolean);
+}
+export async function iaItemTracks(id, f = fetch, max = 12) { const r = await f(`${IA_API}/metadata/${encodeURIComponent(id)}`); if (!r.ok) throw new Error('Archive ' + r.status); return iaFiles(await r.json(), max); }
+export async function iaSearch(q, f = fetch, { items = 6, perItem = 6, limit = 30 } = {}) {
+  const ids = await iaItems(q, items, f); const lists = await Promise.all(ids.map(id => iaItemTracks(id, f, perItem).catch(() => [])));
+  const words = iaClean(q).toLowerCase().split(' ').filter(w => w.length > 1); const score = x => words.filter(w => (x.title + ' ' + x.artist + ' ' + x.album).toLowerCase().includes(w)).length;
+  return lists.flat().sort((a, b) => score(b) - score(a)).slice(0, limit);
+}
+
 /* ---------------- sync of online track metadata ---------------- */
-export const ONLINE_SOURCES = new Set(['audius', 'youtube']);
-export const onlineMeta = x => ({ id: x.id, key: x.key, source: x.source, ...(x.auId ? { auId: x.auId } : {}), ...(x.ytId ? { ytId: x.ytId } : {}), title: String(x.title || '').slice(0, 300), artist: String(x.artist || '').slice(0, 200), album: x.album || '', genre: x.genre || '', duration: +x.duration || 0, artwork: /^https:\/\//.test(x.artwork || '') ? x.artwork : '', url: /^https:\/\//.test(x.url || '') ? x.url : '', dlOk: !!x.dlOk, link: x.link || '', added: +x.added || 0 });
-export function validOnline(x) { return !!x && ONLINE_SOURCES.has(x.source) && typeof x.key === 'string' && /^(au|yt)[\w-]{1,40}$/.test(x.key) && (x.source !== 'audius' || /^https:\/\/api\.audius\.co\//.test(x.url || '')); }
+export const ONLINE_SOURCES = new Set(['audius', 'youtube', 'archive']);
+export const onlineMeta = x => ({ id: x.id, key: x.key, source: x.source, ...(x.auId ? { auId: x.auId } : {}), ...(x.ytId ? { ytId: x.ytId } : {}), ...(x.iaId ? { iaId: String(x.iaId).slice(0, 120) } : {}), title: String(x.title || '').slice(0, 300), artist: String(x.artist || '').slice(0, 200), album: x.album || '', genre: x.genre || '', duration: +x.duration || 0, artwork: /^https:\/\//.test(x.artwork || '') ? x.artwork : '', url: /^https:\/\//.test(x.url || '') ? x.url : '', dlOk: !!x.dlOk, link: x.link || '', added: +x.added || 0 });
+export function validOnline(x) { return !!x && ONLINE_SOURCES.has(x.source) && typeof x.key === 'string' && /^(au|yt|ia)[\w-]{1,40}$/.test(x.key) && (x.source !== 'audius' || /^https:\/\/api\.audius\.co\//.test(x.url || '')) && (x.source !== 'archive' || /^https:\/\/archive\.org\/download\//.test(x.url || '')); }
 export function mergeOnline(a = [], b = [], cap = 600) { const m = new Map(); for (const x of [...a, ...b]) if (validOnline(x)) { const o = m.get(x.key); if (!o || (x.added || 0) > (o.added || 0)) m.set(x.key, onlineMeta(x)); } return [...m.values()].sort((x, y) => (y.added || 0) - (x.added || 0)).slice(0, cap); }

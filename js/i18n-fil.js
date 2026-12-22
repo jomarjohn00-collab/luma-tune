@@ -385,5 +385,16 @@ export const FIL = {
   "From Audius": "Mula sa Audius",
   "Artist info is not available for this song": "Walang impormasyon ng artist para sa kantang ito",
   "Following {n}": "Sinusundan na si {n}",
-  "Unfollowed {n}": "Hindi na sinusundan si {n}"
+  "Unfollowed {n}": "Hindi na sinusundan si {n}",
+  // v4.4.0
+  "Internet Archive songs": "Mga kanta mula sa Internet Archive",
+  "Creative Commons music you can download (archive.org)": "Musikang Creative Commons na puwedeng i-download (archive.org)",
+  "Creative Commons music, best MP3 quality, downloadable": "Musikang Creative Commons, pinakamagandang kalidad ng MP3, puwedeng i-download",
+  "Keep this on screen while it plays. For background play and downloads, use the free versions from Audius or Internet Archive.": "Panatilihin ito sa screen habang tumutugtog. Para sa background play at downloads, gamitin ang libreng bersyon mula sa Audius o Internet Archive.",
+  "Cancel download": "Kanselahin ang download",
+  "Tap to cancel": "I-tap para kanselahin",
+  "Free to download": "Libreng i-download",
+  "No Creative Commons songs found on the Internet Archive.": "Walang nakitang kantang Creative Commons sa Internet Archive.",
+  "Internet Archive search is unavailable right now.": "Hindi available ang paghahanap sa Internet Archive ngayon.",
+  "Download cancelled": "Nakansela ang download"
 };

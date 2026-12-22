@@ -1,4 +1,12 @@
-# LUMA TUNE v4.3 — PLAY. DISCOVER. FEEL.
+# LUMA TUNE v4.4 — PLAY. DISCOVER. FEEL.
+
+## What's new in 4.4.0
+| Area | 4.4 |
+|---|---|
+| Downloads | **Internet Archive** is a second download source: only items whose uploader set a Creative Commons or public-domain licence (netlabels / open audio). Best MP3 per track (320 › VBR › 256 › 192 › 128), cover art from the release, plays in the background and offline like Audius. Toggle in Settings › Content. Downloads can be **cancelled** (tap the %) and a failed download offers **Retry**. |
+| Layout | Song rows can no longer overflow their column — fixes the overlapping titles in Quick picks. Compact YouTube card (the official player must stay visible, so it is kept at the 200×200 minimum with a short note). |
+| Owner setup | Removed from Profile; it lives in the Admin dashboard. `owner_setup_status()` now returns only `owner_exists` to anyone who is not the owner (server-side). Existing projects: run `supabase/migrations/v4.4.0_owner_setup_private.sql` once in the Supabase SQL editor. |
+| Low-end phones | First run on a phone with ≤3 GB RAM or ≤4 CPU cores starts in **Battery saver** (no blur, fewer animations, smaller artwork); off-screen sections are skipped while scrolling. |
 
 ## What's new in 4.3.0
 | Area | 4.3 |
