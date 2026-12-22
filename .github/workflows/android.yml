@@ -21,14 +21,10 @@ jobs:
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
-          YT_API_KEY: ${{ vars.YT_API_KEY }}
         run: |
-          node -e 'require("fs").writeFileSync("config.js","window.LUMA_CONFIG = "+JSON.stringify({SUPABASE_URL:process.env.SUPABASE_URL||"",SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY||"",AI_FUNCTION:"ai-assistant",YT_API_KEY:process.env.YT_API_KEY||""})+";\n")'
-      - name: YouTube shelves (reuses the live copy when fresh)
-        env:
-          YT_API_KEY: ${{ vars.YT_API_KEY }}
-          YT_REFERER: https://jomarjohn00-collab.github.io/luma-tune/
-        run: node scripts/yt-shelves.mjs yt-shelves.json || true
+          node -e 'require("fs").writeFileSync("config.js","window.LUMA_CONFIG = "+JSON.stringify({SUPABASE_URL:process.env.SUPABASE_URL||"",SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY||"",AI_FUNCTION:"ai-assistant"})+";\n")'
+      - name: Unit tests
+        run: npm test
       - run: npm run build:web
       - name: Create / sync the Capacitor Android project
         run: |
@@ -36,6 +32,7 @@ jobs:
           npx cap sync android
           node scripts/android-version.mjs
           node scripts/android-assets.mjs
+          node scripts/android-native.mjs   # v4.6: native background downloads (WorkManager) + playback wake/Wi-Fi lock plugin
       - name: Build debug APK + unsigned release APK (sign the release locally with your own keystore)
         run: cd android && chmod +x gradlew && ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
       - uses: actions/upload-artifact@v4

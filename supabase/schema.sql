@@ -70,7 +70,7 @@ insert into setting_defs values
  ('require_owner_mfa','owner',5,'bool')
 on conflict (key) do update set perm = excluded.perm, max_len = excluded.max_len, kind = excluded.kind;
 insert into app_settings(key, value) values ('app_name','LUMA TUNE'),('tagline','PLAY. DISCOVER. FEEL.'),('default_accent','#8b5cf6'),('default_theme','dark'),
- ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.5.0'),('release_notes',''),('maintenance_message',''),
+ ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.6.0'),('release_notes',''),('maintenance_message',''),
  ('ai_system_prompt',''),('ai_rate_per_min','10'),('ai_model',''),('support_email',''),('default_language','en'),('registration_message',''),('require_owner_mfa','false')
 on conflict (key) do nothing;
 update app_settings set value = '4.2.0' where key = 'app_version' and value in ('3.0.0', '4.0.0', '4.1.0', '4.1.1', '');
@@ -85,10 +85,12 @@ create unique index if not exists one_pending_app on admin_applications(user_id)
 create table if not exists announcements (id uuid primary key default gen_random_uuid(), title text not null check (char_length(title) <= 120), body text not null check (char_length(body) <= 2000), kind text default 'info' check (kind in ('info','update','maintenance','feature')), pinned boolean default false, publish_at timestamptz default now(), expires_at timestamptz, created_by uuid default auth.uid(), created_at timestamptz default now());
 create table if not exists feature_flags (key text primary key, enabled boolean not null default true, note text);
 insert into feature_flags values ('maintenance_mode',false,'Show maintenance banner'),('ai_assistant',true,'AI assistant (cloud chat)'),('lyrics_lookup',true,'Online lyrics lookup (LRCLIB)'),
- ('discover',true,'Online 30s previews'),('signups',true,'Allow new registrations'),('voice_commands',true,'Voice commands'),('pitch_shift',true,'Independent pitch shift'),
+ ('discover',true,'Online music sources (Luma Music Hub)'),('signups',true,'Allow new registrations'),('voice_commands',true,'Voice commands'),('pitch_shift',true,'Independent pitch shift'),
  ('word_lyrics',true,'Word-by-word lyrics'),('collab_playlists',true,'Shared / collaborative playlists'),('reports',true,'User reports'),('cloud_sync',true,'Cloud sync'),
- ('youtube_embed',true,'YouTube official embed'),('admin_applications',true,'Accept admin applications')
+ ('discover_archive',true,'Luma Music Hub: Internet Archive + MusicBrainz'),('admin_applications',true,'Accept admin applications')
 on conflict (key) do nothing;
+-- v4.6.0: the old video-embed flag is retired (the integration was removed from the app)
+delete from feature_flags where key = 'youtube_embed';
 create table if not exists audit_log (id bigserial primary key, actor uuid, action text, target text, detail jsonb, result text default 'ok', at timestamptz default now());
 create index if not exists audit_at on audit_log(at desc);
 

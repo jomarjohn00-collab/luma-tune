@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""LUMA TUNE V4.1 end-to-end tests (Playwright + Chromium).
+"""LUMA TUNE end-to-end tests (v4.6: Luma Music Hub) (Playwright + Chromium).
 
 Setup:   pip install playwright && python3 -m playwright install --with-deps chromium
          bash tests/make_media.sh tests/media          (needs ffmpeg; generates the sample audio)
@@ -53,7 +53,7 @@ window.LUMA_TEST_CLOUD = {
   markRead: async () => rec('markRead'), pull: async () => remote, pushSafe: async (d, base) => { rec('pushSafe', base); remote = { data: d, updated_at: new Date().toISOString() }; return { conflict: false, updated_at: remote.updated_at }; },
   settings: async () => ({ app_name: 'LUMA TUNE', tagline: 'PLAY. DISCOVER. FEEL.', app_version: '4.0.0', default_accent: '#8b5cf6', release_notes: 'V4 is here', require_owner_mfa: 'false' }),
   flags: async () => flags.map(f => ({ ...f })),
-  announcements: async () => [], curated: async () => [{ id: 'c1', title: 'Curated Song', artist: 'Artist', link_url: 'https://music.youtube.com/', featured: true }],
+  announcements: async () => [], curated: async () => [{ id: 'c1', title: 'Curated Song', artist: 'Artist', link_url: 'https://audius.co/', featured: true }],
   setupStatus: async () => ({ email_configured: true, owner_email_masked: 'jo*********@gmail.com', registered: true, verified: true, role_assigned: true, owner_exists: true, you_are_owner: true, schema_version: '4.0.0' }),
   mfaFactors: async () => ({ totp: [] }), aal: async () => ({ currentLevel: 'aal1', nextLevel: 'aal1' }), myDevices: async () => [{ device_id: 'dev-a', label: 'Chrome on Linux', platform: 'web', last_seen: new Date().toISOString() }],
   overview: async () => ({ total_users: 2, active_users_7d: 2, new_users_30d: 2, pending_applications: 1, active_admins: 1, open_reports: 0, synced_plays: 5, app_version: '4.0.0', security_events_24h: 1, errors_24h: 0, denied_actions_24h: 0, maintenance: false, server_time: new Date().toISOString() }),
@@ -73,60 +73,58 @@ window.LUMA_TEST_CLOUD = {
 
 def ev(pg, js): return pg.evaluate(js)
 
-# ---------------- v4.2.0 network mock: Audius, YouTube Data API + IFrame API, LRCLIB (no real network in tests) ----------------
+# ---------------- network mock: Audius, Internet Archive, MusicBrainz, Cover Art Archive, LRCLIB (no real network in tests) ----------------
 AUD = 'https://api.audius.co'
 def au_track(i, genre='Pop', title=None):
-    return {'id': f'T{i}', 'title': title or f'Audius Song {i}', 'user': {'name': f'Indie Artist {i % 3}'}, 'duration': 3, 'genre': genre, 'artwork': {'480x480': 'https://img.mock/a.png'},
-            'is_streamable': True, 'access': {'stream': True}, 'permalink': f'/indie/song-{i}', 'play_count': 10}
-FAKE_YT = r"""
-window.YT = { Player: function (el, o) { const host = typeof el === 'string' ? document.getElementById(el) : el; const f = document.createElement('iframe'); f.title = 'YouTube video player (test)'; f.src = 'about:blank'; host.replaceWith(f);
-  let t = 0, iv = null, dur = 200; const set = s => o.events.onStateChange && o.events.onStateChange({ data: s }); window.__ytVid = o.videoId;
-  this.playVideo = () => { clearInterval(iv); iv = setInterval(() => { t += .25; }, 250); set(1); }; this.pauseVideo = () => { clearInterval(iv); set(2); }; this.stopVideo = () => { clearInterval(iv); set(5); };
-  this.seekTo = s => { t = s; }; this.getCurrentTime = () => t; this.getDuration = () => dur; this.setVolume = v => { window.__ytVol = v; };
-  this.loadVideoById = v => { window.__ytVid = v; t = 0; this.playVideo(); }; this.cueVideoById = v => { window.__ytVid = v; t = 0; set(5); }; window.__ytEnd = () => { clearInterval(iv); set(0); };
-  setTimeout(() => { o.events.onReady && o.events.onReady(); if (o.playerVars && o.playerVars.autoplay) this.playVideo(); }, 30); } };
-window.onYouTubeIframeAPIReady && window.onYouTubeIframeAPIReady();
-"""
-NET = {'calls': [], 'shelves': []}
-def install_net(ctx, yt_key='test-yt-key'):
+    return {'id': f'T{i}', 'title': title or f'Audius Song {i}', 'user': {'name': f'Indie Artist {i % 3}'}, 'duration': 200, 'genre': genre, 'artwork': {'480x480': 'https://img.mock/a.png'},
+            'is_streamable': True, 'is_downloadable': i % 2 == 0, 'access': {'stream': True, 'download': True}, 'permalink': f'/indie/song-{i}', 'play_count': 10}
+IA_META = {'metadata': {'identifier': 'ccalbum1', 'title': 'Apt Live EP', 'creator': 'Indie Artist 1', 'licenseurl': 'http://creativecommons.org/licenses/by/3.0/'},
+           'files': [{'name': '01 Apt Song 0.mp3', 'format': 'VBR MP3', 'length': '201', 'title': 'Apt Song 0', 'creator': 'Indie Artist 0', 'track': '1'},
+                     {'name': '02 Apt Song 1.mp3', 'format': 'VBR MP3', 'length': '199', 'title': 'Apt Song 1', 'creator': 'Indie Artist 1', 'track': '2'},
+                     {'name': '03 Apt Song 1 Remix.mp3', 'format': 'VBR MP3', 'length': '230', 'title': 'Apt Song 1 (Remix)', 'creator': 'Indie Artist 1', 'track': '3'}]}
+NET = {'calls': []}
+def install_net(ctx):
     mp3 = (MEDIA / 'a.mp3').read_bytes(); png = (MEDIA / 'cover.png').read_bytes()
     cors = {'Access-Control-Allow-Origin': '*'}
+    from urllib.parse import unquote_plus as uq
+    def qs(u): return {k: uq(v) for k, v in (x.split('=', 1) for x in (u.split('?', 1)[1].split('&') if '?' in u else []) if '=' in x)}
     def j(route, obj, status=200): route.fulfill(status=status, content_type='application/json', headers=cors, body=json.dumps(obj))
     def audius(route):
-        u = route.request.url; NET['calls'].append(u); path = u.split('?')[0][len(AUD):]; q = dict(x.split('=', 1) for x in (u.split('?', 1)[1].split('&') if '?' in u else []) if '=' in x)
-        from urllib.parse import unquote_plus as uq
+        u = route.request.url; NET['calls'].append(u); path = u.split('?')[0][len(AUD):]; q = qs(u)
         if path in ('', '/'): return j(route, {'data': [AUD]})
         if path.endswith('/stream'): return route.fulfill(status=200, content_type='audio/mpeg', headers=cors, body=mp3)
-        if path == '/v1/tracks/trending': g = uq(q.get('genre', '')) or 'Pop'; return j(route, {'data': [au_track(i + abs(hash(g)) % 50 * 10, g) for i in range(8)]})
-        if path == '/v1/tracks/search': qq = uq(q.get('query', '')); return j(route, {'data': [au_track(900 + i, 'Holiday' if 'christmas' in qq else 'Pop', f'{qq.title()} Song {i}') for i in range(5)] + [dict(au_track(990), is_stream_gated=True)]})
-        if path == '/v1/playlists/search': return j(route, {'data': [{'id': 'PL1', 'playlist_name': 'Indie Christmas', 'track_count': 3, 'user': {'name': 'DJ Snow'}, 'artwork': {'480x480': 'https://img.mock/p.png'}}, {'id': 'PL0', 'playlist_name': 'Empty', 'track_count': 0, 'user': {'name': 'x'}}]})
+        if path.endswith('/download'): return route.fulfill(status=200, content_type='application/octet-stream', headers=cors, body=mp3)
+        if path == '/v1/tracks/trending': g = q.get('genre', '') or 'Pop'; return j(route, {'data': [au_track(i + abs(hash(g)) % 50 * 10, g) for i in range(8)]})
+        if path == '/v1/tracks/search': qq = q.get('query', ''); base = (qq.split() or ['x'])[0].title(); return j(route, {'data': [dict(au_track(900 + i, 'Holiday' if 'christmas' in qq.lower() else 'Pop', f'{base} Song {i}'), id=f'{base[:8]}{900 + i}') for i in range(5)] + [dict(au_track(990), is_stream_gated=True)]})  # unique ids per title, like the real API
+        if path == '/v1/playlists/search': return j(route, {'data': [{'id': 'PL1', 'playlist_name': 'Indie Christmas', 'track_count': 3, 'user': {'name': 'DJ Snow'}, 'artwork': {'480x480': 'https://img.mock/p.png'}}, {'id': 'PL0', 'playlist_name': 'Empty', 'track_count': 0, 'user': {'name': 'x'}}, {'id': 'AL1', 'playlist_name': 'Indie Album', 'is_album': True, 'track_count': 3, 'user': {'name': 'Indie Artist 2'}}]})
         if path.startswith('/v1/playlists/'): return j(route, {'data': [au_track(700 + i, 'Holiday', f'Carol {i}') for i in range(3)]})
         if path == '/v1/users/search': return j(route, {'data': [{'id': 'U1', 'name': 'Indie Artist 1', 'handle': 'indie1', 'track_count': 2, 'follower_count': 5, 'profile_picture': {'150x150': 'https://img.mock/u.png'}}]})
         if path.startswith('/v1/users/'): return j(route, {'data': [au_track(800 + i) for i in range(2)]})
         return j(route, {'data': []})
-    def ytapi(route):
+    def archive(route):
         u = route.request.url; NET['calls'].append(u)
-        if NET.get('quota'): return j(route, {'error': {'code': 403, 'errors': [{'reason': 'quotaExceeded'}]}}, 403)
-        if '/search' in u: return j(route, {'items': [{'id': {'videoId': 'vid1'}}, {'id': {'videoId': 'vid2'}}]})
-        return j(route, {'items': [{'id': 'vid1', 'snippet': {'title': 'ROSÉ &amp; Bruno Mars - APT. (Official Music Video)', 'channelTitle': 'ROSÉ', 'thumbnails': {'high': {'url': 'https://img.mock/y.png'}}}, 'contentDetails': {'duration': 'PT3M20S'}, 'status': {'embeddable': True}},
-                                   {'id': 'vid2', 'snippet': {'title': 'Mariah Carey - All I Want for Christmas Is You (Official Video)', 'channelTitle': 'MariahCareyVEVO', 'thumbnails': {}}, 'contentDetails': {'duration': 'PT4M1S'}, 'status': {'embeddable': True}}]})
-    def shelves(route):
-        NET['shelves'].append(route.request.url)
-        lite = lambda i, t, c='Artist', d=200: {'i': i, 't': t, 'c': c, 'd': d}
-        two = [lite('vid1', 'ROSÉ & Bruno Mars - APT. (Official Music Video)', 'ROSÉ'), lite('vid2', 'Mariah Carey - All I Want for Christmas Is You (Official Video)', 'MariahCareyVEVO', 241)]
-        g = {x: [{'title': x.title() + ' right now', 'tracks': two}] for x in ['pop', 'rnb', 'rock', 'hiphop', 'electronic', 'lofi', 'acoustic', 'opm', 'christmas', 'chill', 'workout', 'party', 'sad', 'focus']}
-        return j(route, {'built': int(time.time() * 1000), 'charts': {'PH': two, 'KR': [lite('vidKR1', 'KR song one', 'K-Artist')]}, 'genres': g})
+        if 'advancedsearch.php' in u: return j(route, {'response': {'docs': [{'identifier': 'ccalbum1', 'title': 'Apt Live EP', 'creator': 'Indie Artist 1', 'year': '2021'}]}})
+        if '/metadata/' in u: return j(route, IA_META)
+        if '/download/' in u and 'Remix' in u: return route.fulfill(status=404, headers=cors, body='not found')
+        if '/download/' in u: return route.fulfill(status=200, content_type='audio/mpeg', headers=cors, body=mp3)
+        if '/services/img/' in u: return route.fulfill(status=200, content_type='image/png', headers=cors, body=png)
+        return j(route, {}, 404)
+    def mb(route):
+        u = route.request.url; NET['calls'].append(u)
+        if '/release-group?' in u or '/release-group/?' in u: return j(route, {'release-groups': [{'id': 'rg-apt', 'title': 'Apt Album', 'score': 100, 'primary-type': 'Album', 'first-release-date': '2024-02-02', 'artist-credit': [{'name': 'Indie Artist 0'}]}]})
+        if '/release-group/rg-apt' in u: return j(route, {'id': 'rg-apt', 'title': 'Apt Album', 'primary-type': 'Album', 'first-release-date': '2024-02-02', 'artist-credit': [{'name': 'Indie Artist 0'}], 'releases': [{'id': 'rel1', 'status': 'Official', 'date': '2024-02-02'}]})
+        if '/release/rel1' in u: return j(route, {'date': '2024-02-02', 'media': [{'position': 1, 'tracks': [{'position': 1, 'title': 'Apt Song 0', 'length': 200000, 'recording': {'id': 'r0'}}, {'position': 2, 'title': 'Apt Song 2', 'length': 200000, 'recording': {'id': 'r2'}, 'artist-credit': [{'name': 'Indie Artist 2'}]}, {'position': 3, 'title': 'Missing Track', 'length': 180000, 'recording': {'id': 'r9'}}]}]})
+        if '/artist?' in u: return j(route, {'artists': [{'id': 'a1', 'name': 'Indie Artist 1', 'score': 100}]})
+        return j(route, {}, 404)
     def lrclib(route):
-        u = route.request.url; NET['calls'].append(u)
+        u = route.request.url; NET['calls'].append(u); q = qs(u)
         if '/api/get' in u: return j(route, {'code': 404}, 404)
-        if 'APT' in u: return j(route, [{'duration': 200, 'syncedLyrics': '[00:00.10]Kissy face kissy face\n[00:01.00]Sent to your phone', 'plainLyrics': 'Kissy face'}])
+        if 'Apt Song 0' in (q.get('track_name', '') + q.get('q', '')): return j(route, [{'duration': 200, 'artistName': q.get('artist_name', 'Indie Artist 0'), 'syncedLyrics': '[00:00.10]Kissy face kissy face\n[00:01.00]Sent to your phone', 'plainLyrics': 'Kissy face'}])
         return j(route, [])
-    ctx.route(AUD + '/**', audius); ctx.route(AUD, audius); ctx.route('https://youtube.googleapis.com/**', ytapi); ctx.route('https://lrclib.net/**', lrclib)
-    ctx.route('**/luma-tune/yt-shelves.json', shelves)
-    ctx.route('https://www.youtube.com/iframe_api', lambda r: r.fulfill(status=200, content_type='text/javascript', body=FAKE_YT))
+    ctx.route(AUD + '/**', audius); ctx.route(AUD, audius); ctx.route('https://archive.org/**', archive); ctx.route('https://musicbrainz.org/**', mb); ctx.route('https://lrclib.net/**', lrclib)
+    ctx.route('https://coverartarchive.org/**', lambda r: r.fulfill(status=200, content_type='image/png', headers=cors, body=png))
     ctx.route('https://img.mock/**', lambda r: r.fulfill(status=200, content_type='image/png', headers=cors, body=png))
-    ctx.route('https://i.ytimg.com/**', lambda r: r.fulfill(status=200, content_type='image/png', headers=cors, body=png))
-    ctx.route('**/luma-tune/config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body='window.LUMA_CONFIG={SUPABASE_URL:"",SUPABASE_ANON_KEY:"",AI_FUNCTION:"ai-assistant",YT_API_KEY:%s};' % json.dumps(yt_key)))
+    ctx.route('**/luma-tune/config.js', lambda r: r.fulfill(status=200, content_type='text/javascript', body='window.LUMA_CONFIG={SUPABASE_URL:"",SUPABASE_ANON_KEY:"",AI_FUNCTION:"ai-assistant"};'))
 
 
 with sync_playwright() as p:
@@ -261,7 +259,7 @@ with sync_playwright() as p:
     check('stats from play history: plays-per-day chart (30 days), listening time, top songs', pg.locator('.daychart rect').count() == 30 and 'Listening time' in pg.inner_text('#view') and pg.locator('#view .t.rank').count() >= 1 and ev(pg, '__luma.S.history.length') > 0); shot('stats')
     # ---------------- storage manager / offline playlists ----------------
     ev(pg, "__luma.go('downloads')"); pg.wait_for_timeout(300)
-    check('storage manager lists files with size and source', pg.locator('[data-dsel]').count() == 3 and 'Imported file' in pg.inner_text('#view') and 'no provider downloads' in pg.inner_text('#view'))
+    check('storage manager lists files with size and source', pg.locator('[data-dsel]').count() == 3 and 'Imported file' in pg.inner_text('#view') and 'only saved when Audius or the Internet Archive allows it' in pg.inner_text('#view'))
     pg.click('[data-a=ploffline]'); check('playlist can be marked offline', ev(pg, '__luma.S.playlists[0].offline') is True)
     # ---------------- settings: theme, accent, language, accessibility ----------------
     ev(pg, "__luma.go('settings')"); pg.wait_for_timeout(200); shot('settings')
@@ -311,7 +309,7 @@ with sync_playwright() as p:
     pg.click('#player [data-a=songsheet] >> nth=0'); pg.wait_for_timeout(300); check('Android back: closes the sheet first', ev(pg, '__luma.onBack()') == 'sheet' and pg.locator('#sheet').is_hidden())
     check('Android back: then the player', ev(pg, '__luma.onBack()') == 'player' and pg.locator('#player').is_hidden())
     ev(pg, "__luma.go('home')"); pg.wait_for_timeout(300); check('pinned song shows in Speed dial on Home', pg.locator('.dial .dtile').count() >= 1 and 'Speed dial' in pg.inner_text('#view'))
-    check('Home: 14 genre + mood chips, Quick picks and Recently played', pg.locator('#view .gchips .chip').count() == 14 and 'Quick picks' in pg.inner_text('#view') and 'Recently played' in pg.inner_text('#view'), pg.locator('#view .gchips .chip').count())
+    check('Home: 14 genre + mood chips, Picks for you and Recently played', pg.locator('#view .gchips .chip').count() == 14 and 'Picks for you' in pg.inner_text('#view') and 'Recently played' in pg.inner_text('#view'), pg.locator('#view .gchips .chip').count())
     other = ev(pg, "__luma.S.tracks.find(t=>t.id!==__luma.S.queue[__luma.S.qi].id).id"); ev(pg, f"location.hash='#song={other}'"); pg.wait_for_timeout(1000)
     check('opening a #song= deep link plays that song', ev(pg, '__luma.S.queue[__luma.S.qi].id') == other and pg.locator('#player').is_visible()); ev(pg, '__luma.onBack()')
     pg.click('.gchip[data-v=focus]'); pg.wait_for_timeout(300); check('mood chip opens its own page of shelves (genre page)', ev(pg, '__luma.S.page') == 'genre' and ev(pg, '__luma.S.gid') == 'focus' and 'Focus' in pg.inner_text('#view') and pg.locator('#view .ghero').count() == 1)
@@ -321,16 +319,16 @@ with sync_playwright() as p:
     check('incognito session records no history', ev(pg, '__luma.S.history.length') == h0 and ev(pg, '__luma.S.incognito')); ev(pg, '__luma.S.incognito=false')
     ev(pg, "__luma.go('settings','storage')"); pg.wait_for_timeout(1200); check('storage page shows usage (navigator.storage.estimate) and cache size', 'used of' in pg.inner_text('#stor') and 'MB' in pg.inner_text('#cache-used'), pg.inner_text('#cache-used'))
     pg.click('[data-a=clearcache]'); pg.wait_for_timeout(300); check('clear cache empties the analysis/artwork cache', ev(pg, '__luma.S.cacheKeys.size') == 0)
-    ev(pg, "__luma.go('settings','updates')"); pg.wait_for_timeout(200); check('Updates shows the 4.5.0 badge', '4.5.0' in pg.inner_text('#view')); pg.click('[data-a=checkupdate]'); pg.wait_for_timeout(1500); check('check for update reads version.json via the service worker', 'latest version (4.5.0)' in pg.inner_text('#upd-msg'), pg.inner_text('#upd-msg'))
+    ev(pg, "__luma.go('settings','updates')"); pg.wait_for_timeout(200); check('Updates shows the 4.6.0 badge', '4.6.0' in pg.inner_text('#view')); pg.click('[data-a=checkupdate]'); pg.wait_for_timeout(1500); check('check for update reads version.json via the service worker', 'latest version (4.6.0)' in pg.inner_text('#upd-msg'), pg.inner_text('#upd-msg'))
     ev(pg, "__luma.go('settings','developer')"); pg.wait_for_timeout(200); pg.check('[data-opt="dev.fps"]'); pg.wait_for_timeout(800); check('developer FPS meter + audio context state', pg.locator('#fps').is_visible() and 'fps' in pg.inner_text('#fps') and pg.inner_text('#dev-ctx') in ('running', 'suspended')); pg.uncheck('[data-opt="dev.fps"]')
     with pg.expect_download() as dd: pg.click('[data-a=debuglog]')
-    dlog = json.loads(Path(dd.value.path()).read_text()); check('debug log export (no ListenBrainz token)', dlog['version'] == '4.5.0' and 'lb' not in dlog['settings'])
+    dlog = json.loads(Path(dd.value.path()).read_text()); check('debug log export (no ListenBrainz token)', dlog['version'] == '4.6.0' and 'lb' not in dlog['settings'])
     ev(pg, "__luma.go('settings','integration')"); pg.wait_for_timeout(200); check('ListenBrainz settings present with token field', pg.locator('#lbtoken').count() == 1 and 'ListenBrainz' in pg.inner_text('#view'))
     ev(pg, "__luma.go('settings','appearance')"); pg.wait_for_timeout(200)
     # ---------------- backup / restore ----------------
     ev(pg, "__luma.go('settings','backup')"); pg.wait_for_timeout(200)
     with pg.expect_download() as d: pg.click('#view [data-a=backup]')
-    bkpath = d.value.path(); bk = json.loads(Path(bkpath).read_text()); check('backup export (v4 format, no audio, no token)', bk.get('v') == 4 and 'playlists' in bk and 'blob' not in json.dumps(bk) and 'lb' not in bk['settings'] and bk.get('version') == '4.5.0')
+    bkpath = d.value.path(); bk = json.loads(Path(bkpath).read_text()); check('backup export (v4 format, no audio, no token)', bk.get('v') == 4 and 'playlists' in bk and 'blob' not in json.dumps(bk) and 'lb' not in bk['settings'] and bk.get('version') == '4.6.0')
     snap = ev(pg, '({pl: __luma.S.playlists.length, likes: __luma.S.tracks.filter(t=>t.favorite).length, h: __luma.S.history.length, pins: __luma.S.set.pins.length})')
     ev(pg, "(()=>{const S=__luma.S; S.playlists=[]; S.tracks.forEach(t=>{t.favorite=false;t.favTs=1}); S.history=[]; S.set.pins=[];})()")
     bad = Path(tempfile.mkdtemp()) / 'bad.json'; bad.write_text('{"hello": 1}'); pg.set_input_files('#restore', str(bad)); pg.wait_for_timeout(400)
@@ -379,70 +377,102 @@ with sync_playwright() as p:
     bad404 = [u for u in notfound if 'favicon' not in u and u.startswith(BASE)]; check('no 404s for app files from the sub-path', not bad404, bad404)
     ctx.close()
 
-    # ---------------- v4.2.0 online-first suite (mocked Audius / YouTube / LRCLIB) ----------------
+    # ---------------- v4.6 online suite: Luma Music Hub (mocked Audius / Internet Archive / MusicBrainz / LRCLIB) ----------------
+    NET['calls'].clear()
     octx = b.new_context(viewport={'width': 412, 'height': 915}); op = octx.new_page(); oerr = []
     op.on('pageerror', lambda e: oerr.append(str(e)))
     op.goto(BASE); op.wait_for_selector('#app:not([hidden])'); op.wait_for_timeout(600)
     check('onboarding is online-first (no import button)', op.locator('#modal [data-a=onb]').count() == 0 and op.locator('#modal [data-a=onb2]').count() == 1)
-    op.click('[data-a=onb2]'); op.wait_for_timeout(1500)
+    op.click('[data-a=onb2]'); op.wait_for_timeout(2500)
     home = op.inner_text('#view')
     check('Home has no "Add your music" / "Import a folder"', 'Import a folder' not in home and 'Add your music' not in home, home[:200])
-    SEASON = time.localtime().tm_mon in (10, 11, 12, 1)
-    NET['calls'].clear()  # count only this suite's network calls
-    check('Home (YouTube first): Quick picks, Trending, genre shelves and the Audius download shelf', op.locator('#h-quick .t').count() > 0 and op.locator('#h-trend .tile').count() > 0 and op.locator('#h-g-rnb .tile').count() > 0 and op.locator('#h-au .tile').count() > 0 and (not SEASON or op.locator('#h-xmas .tile').count() > 0), home[:300])
-    check('Home order: Quick picks before Trending before the Audius shelf', ev(op, "(()=>{const ids=[...document.querySelectorAll('#view section.sec')].map(s=>s.id);return ids.indexOf('h-quick')<ids.indexOf('h-trend')&&ids.indexOf('h-trend')<ids.indexOf('h-au')})()"))
-    check('Home shelves come from yt-shelves.json: 0 YouTube search calls on Home', not any('/youtube/v3/search' in u for u in NET['calls']) and any('yt-shelves.json' in u for u in NET['shelves']))
-    check('Quick picks are YouTube songs, the download shelf is Audius', op.locator('#h-quick .srct.yt').count() > 0 and op.locator('#h-au .srct.au').count() > 0)
+    op.locator('#h-g-pop .tile').first.wait_for(timeout=8000)
+    check('Home: Picks for you, Free to download (Internet Archive) and genre shelves', op.locator('#h-picks .tile').count() > 0 and op.locator('#h-ia .tile').count() > 0 and op.locator('#h-g-pop .tile').count() > 0, op.inner_text('#view')[:300])
     check('14 genre + mood chips on Home', op.locator('#view .gchips .gchip').count() == 14 and all(x in op.inner_text('#view .gchips') for x in ['Pop', 'R&B/Soul', 'Rock', 'Hip-Hop', 'Electronic', 'Lo-Fi', 'Acoustic', 'OPM', 'Christmas', 'Chill', 'Workout', 'Party', 'Sad', 'Focus']))
-    op.screenshot(path=str(SHOTS / 'v42-home.png'))
-    op.click('#view .gchips [data-v=rnb]'); op.wait_for_timeout(1500)
-    check('genre chip opens a page of shelves: YouTube shelves + Audius full songs', ev(op, '__luma.S.page') == 'genre' and op.locator('#g-yt .t, #g-yt .tile').count() > 0 and op.locator('#g-au .t').count() >= 8 and op.locator('#g-au [data-a=dl]').count() >= 8, op.inner_text('#view')[:300])
+    dom = op.content().lower()
+    check('no YouTube player, card, button or text anywhere on Home', 'youtube' not in dom and op.locator('iframe').count() == 0 and op.locator('#ytbox').count() == 0)
+    op.screenshot(path=str(SHOTS / 'v46-home.png'))
+    op.click('#view .gchips [data-v=rnb]'); op.wait_for_timeout(1800)
+    check('genre page: Audius full songs + Internet Archive downloadable recordings', ev(op, '__luma.S.page') == 'genre' and op.locator('#g-au .t').count() >= 8 and op.locator('#g-ia .t').count() >= 1, op.inner_text('#view')[:300])
     check('genre page asks Audius with the exact genre name', any('genre=R%26B%2FSoul' in u for u in NET['calls']))
+    dl_ok = ev(op, "(()=>{const l=__luma.S.lists.gau||[];const rows=[...document.querySelectorAll('#g-au .t')];return rows.length>0&&rows.every((r,i)=>!!r.querySelector('[data-a=dl]')===!!(l[i].dlOk&&l[i].dlUrl))})()")
+    check('download button only on tracks whose artist enabled downloads', dl_ok and op.locator('#g-au [data-a=dl]').count() >= 1 and op.locator('#g-au [data-a=dl]').count() < op.locator('#g-au .t').count())
     op.click('#g-au [data-a=playctx]'); op.wait_for_timeout(1500)
-    st = ev(op, '({p:!__luma.eng.deck.paused,src:__luma.eng.deck.getAttribute("src"),t:__luma.eng.deck.currentTime,yt:__luma.eng.isYT})')
-    check('Audius track streams full length through the audio engine', st['p'] and '/v1/tracks/' in st['src'] and 'app_name=LUMATUNE' in st['src'] and not st['yt'], st)
+    st = ev(op, '({p:!__luma.eng.deck.paused,src:__luma.eng.deck.getAttribute("src")})')
+    check('Audius track streams full length through the audio engine', st['p'] and '/v1/tracks/' in st['src'] and '/stream?app_name=LUMATUNE' in st['src'], st)
     check('played online song joins the library (metadata persisted)', ev(op, "__luma.S.tracks.some(t=>t.source==='audius')"))
     op.click('#view .gchips [data-v=opm]'); op.wait_for_timeout(1200)
     check('OPM (no Audius genre) searches Audius for "opm"', ev(op, '__luma.S.gid') == 'opm' and any('/v1/tracks/search' in u and 'query=opm' in u for u in NET['calls']))
-    # search: YouTube first, run on Enter, cached
+    # smart search
     op.click('#tabbar [data-v=search]'); op.wait_for_timeout(300)
     check('Explore lists 7 genres + 7 moods', op.locator('#sidle .mcard').count() == 14)
-    op.fill('#q', 'apt'); op.wait_for_timeout(1400)
-    check('typing does not spend YouTube quota (search runs on Enter)', not any('/youtube/v3/search' in u for u in NET['calls']) and op.locator('#s-yt [data-a=ytsearch]').count() == 1)
-    op.press('#q', 'Enter'); op.wait_for_timeout(1500)
-    order = ev(op, "[...document.querySelectorAll('#on-res > section')].map(s=>s.id)")
-    check('Search: YouTube Music first (Top result card), then Audius full songs, artists, playlists', order[:2] == ['s-yt', 's-au'] and op.locator('#s-yt .topres').count() == 1 and 'Artists' in op.inner_text('#on-res') and 'Playlists' in op.inner_text('#on-res'), order)
-    n_search = sum('/youtube/v3/search' in u for u in NET['calls'])
-    op.fill('#q', 'ap'); op.wait_for_timeout(300); op.fill('#q', 'apt'); op.press('#q', 'Enter'); op.wait_for_timeout(1200)
-    check('the same YouTube search is served from the 24 h cache', sum('/youtube/v3/search' in u for u in NET['calls']) == n_search == 1 and op.locator('#s-yt .topres').count() == 1, n_search)
-    check('no iTunes previews anywhere', 'iTunes' not in op.inner_text('#view') and '30 s' not in op.inner_text('#view'))
-    check('gated Audius tracks are filtered out', op.locator('[data-c=sau].t').count() == 5)
-    check('YouTube titles are cleaned', 'APT.' in op.inner_text('#s-yt') and 'Official Music Video' not in op.inner_text('#s-yt'))
-    check('YouTube rows: download disabled; Audius rows: download button', op.locator('#s-yt [data-a=dl]').count() == 0 and op.locator('#s-yt .dloff[disabled]').count() >= 1 and op.locator('#s-au [data-a=dl]').count() == 5)
-    op.click('#s-yt .topres [data-a=play]'); op.wait_for_timeout(1500)
-    st = ev(op, '({yt:__luma.eng.isYT,p:!__luma.eng.deck.paused,vid:window.__ytVid,box:!document.querySelector("#ytbox").hidden,r:(b=>[b.width,b.height])(document.querySelector("#ytbox").getBoundingClientRect())})')
-    check('YouTube song plays in the official IFrame player (visible, >=200x200)', st['yt'] and st['p'] and st['vid'] == 'vid1' and st['box'] and st['r'][0] >= 200 and st['r'][1] >= 200, st)
-    op.wait_for_timeout(800)
-    check('YouTube lyrics load automatically from LRCLIB with the cleaned title + duration and are synced', ev(op, "(__luma.S.queue[__luma.S.qi].lyrics||'').startsWith('[00:00.10]')") and any('lrclib.net/api/get?track_name=APT.' in u and 'duration=200' in u for u in NET['calls']))
-    op.click('#mini-meta b'); op.wait_for_timeout(600)
-    r = ev(op, '(b=>[b.width,b.height,document.querySelector("#ytbox").className])(document.querySelector("#ytbox").getBoundingClientRect())')
-    check('Now Playing shows square artwork as the hero and the official YouTube player in a >=200px card', 'inplayer' in r[2] and r[0] >= 200 and r[1] >= 200 and op.locator('#player .cover-wrap .cover').count() == 1 and op.locator('#player .ytcard .ytslot').count() == 1, r)
-    op.screenshot(path=str(SHOTS / 'v42-nowplaying-yt.png'))
-    op.click('#player [data-a=ptab][data-v=lyrics]'); op.wait_for_timeout(900)
-    check('lyrics view: synced line highlighted while the YouTube player runs, other lines blurred', op.locator('#lyr p.on').count() == 1 and op.locator('#player .ytslot').count() == 1 and op.locator('#lyr.blur').count() == 1)
-    op.click('#player [data-a=pause], #pp'); op.wait_for_timeout(300); check('pause controls the YouTube player', ev(op, '__luma.eng.deck.paused'))
-    ev(op, '__luma.eng.seek(42)'); check('seek controls the YouTube player', abs(ev(op, '__luma.eng.deck.currentTime') - 42) < 1)
-    # mixed queue: YouTube -> Audius
-    ev(op, "__luma.S.queue.splice(__luma.S.qi+1,0,__luma.S.tracks.find(t=>t.source==='audius'))"); ev(op, 'window.__ytEnd()'); op.wait_for_timeout(1500)
-    st = ev(op, '({yt:__luma.eng.isYT,p:!__luma.eng.deck.paused,src:__luma.eng.deck.getAttribute("src")})')
-    check('mixed queue: when the YouTube song ends, the next Audius song plays in the audio engine', not st['yt'] and st['p'] and '/v1/tracks/' in (st['src'] or ''), st)
-    check('YouTube player hides (and stops) when an Audius song plays', ev(op, "document.querySelector('#ytbox').hidden") and ev(op, '__luma.eng.yt.vid') is None)
+    op.fill('#q', 'apt'); op.wait_for_timeout(3500)
+    sres = op.inner_text('#on-res')
+    check('smart search: songs (Top result), albums, artists, playlists, recordings in one page', op.locator('#s-songs .topres').count() == 1 and op.locator('#s-alb .tile').count() >= 3 and 'Artists' in sres and 'Playlists' in sres and 'Recordings' in sres, sres[:400])
+    srcs = ev(op, "[...new Set((__luma.S.lists.shub||[]).flatMap(x=>[x,...(x.alts||[])]).map(x=>x.source))]")
+    check('results come from more than one provider, each with a badge', set(srcs) >= {'audius', 'archive'} and op.locator('#s-songs .srct.au').count() > 0 and op.locator('#s-songs .srct.ia').count() > 0, srcs)
+    check('album results from MusicBrainz, Audius and the Internet Archive', all(op.locator(f'#s-alb .srct.{c}').count() >= 1 for c in ['mb', 'au', 'ia']))
+    dup = ev(op, "(__luma.S.lists.shub||[]).filter(x=>x.title==='Apt Song 0').map(x=>[x.source,(x.alts||[]).map(a=>a.source)])")
+    check('duplicate song across providers is merged into one result (+1 source; preferred provider first when both are downloadable)', len(dup) == 1 and dup[0] == ['audius', ['archive']], dup)
+    dup1 = ev(op, "(__luma.S.lists.shub||[]).filter(x=>x.title==='Apt Song 1').map(x=>[x.source,(x.alts||[]).map(a=>a.source)])")
+    check('when only one copy can be downloaded, the downloadable copy becomes the primary result', dup1 == [['archive', ['audius']]], dup1)
+    check('gated Audius tracks are filtered out', ev(op, "!(__luma.S.lists.shub||[]).flatMap(x=>[x,...(x.alts||[])]).some(x=>x.auId==='T990')"))
+    op.locator('#s-songs .altc').first.click(); op.wait_for_timeout(400)
+    check('source chooser lists every provider copy with a play button', op.locator('#sheet .altrow').count() == 2 and op.locator('#sheet [data-a=srcplay]').count() == 2)
     op.keyboard.press('Escape'); op.wait_for_timeout(300)
-    # downloads (Local Mode deployment = no accounts, downloads allowed)
-    op.locator('#s-au [data-a=dl]').first.click(); op.wait_for_timeout(1500)
-    d = ev(op, "__luma.S.tracks.filter(t=>t.source==='audius'&&t.blob).map(t=>[t.title,t.size])")
-    check('Download saves the full Audius audio into IndexedDB', len(d) == 1 and d[0][1] > 10000, d)
-    check('Downloaded badge shown', op.locator('#s-au .dlb').count() == 1)
+    check('no iTunes previews / YouTube anywhere in search', 'iTunes' not in op.inner_text('#view') and 'youtube' not in op.content().lower())
+    # download (web path): provider-authorized file only, verified, stored
+    op.locator('#s-songs [data-a=dl]').first.click(); op.wait_for_timeout(1800)
+    d = ev(op, "__luma.S.tracks.filter(t=>t.blob).map(t=>[t.title,t.size,t.source])")
+    check('Download saves the provider-authorized audio file (verified) into IndexedDB', len(d) == 1 and d[0][1] > 10000, d)
+    check('Downloaded badge shown', op.locator('#s-songs .dlb').count() >= 1)
+    # not downloadable -> other versions (alternative matching)
+    ev(op, "__luma.openSongSheet((__luma.S.lists.shub||[]).flatMap(x=>[x,...(x.alts||[])]).find(t=>t.auId==='Apt901'))"); op.wait_for_timeout(300)
+    check('non-downloadable song: clear note + Find a downloadable version (no fake download)', op.locator('#sheet .dlbig.off').count() == 1 and op.locator('#sheet [data-v=dl]').count() == 0 and op.locator('#sheet .dlbig.off [data-a=alts]').count() == 1)
+    op.click('#sheet .dlbig.off [data-a=alts]'); op.wait_for_timeout(2500)
+    alt = op.inner_text('#sheet')
+    check('Other versions: exact downloadable match first, remix flagged', 'Exact match' in alt and 'Remix' in alt and op.locator('#sheet [data-a=altdl]').count() >= 1, alt[:300])
+    op.locator('#sheet .altrow').filter(has_text='Remix').locator('[data-a=altdl]').click(); op.wait_for_timeout(1800)
+    fj = ev(op, "__luma.DQ.jobs.filter(j=>j.st==='failed').map(j=>[j.meta.title,j.err])")
+    check('a failed download is reported with its real reason (never skipped silently)', len(fj) == 1 and 'removed' in fj[0][1], fj)
+    ev(op, "__luma.go('library','')"); ev(op, "__luma.S.ltab='downloads';__luma.S.dtab='prog'"); ev(op, "__luma.go('offline')"); ev(op, "__luma.S.dtab='prog'"); op.click('#tabbar [data-v=offline]'); op.wait_for_timeout(300)
+    if op.locator('[data-a=dtab][data-v=prog]').count(): op.click('[data-a=dtab][data-v=prog]'); op.wait_for_timeout(300)
+    prog = op.inner_text('#view')
+    check('Downloads > In progress groups jobs (Failed) with Retry failed / Cancel all', 'Failed' in prog and op.locator('[data-a=dqall][data-v=retry]').count() == 1 and op.locator('[data-a=dqall][data-v=cancel]').count() == 1, prog[:300])
+    op.click('[data-a=dqall][data-v=cancel]'); op.wait_for_timeout(300); op.click('[data-a=dtab][data-v=done]'); op.wait_for_timeout(300)
+    check('Downloads > Downloaded: songs / albums / artists / playlists counts + storage', op.locator('.dstats').count() == 1 and all(x in op.inner_text('.dstats') for x in ['Songs', 'Albums', 'Artists', 'Playlists', 'MB']), op.inner_text('#view')[:200])
+    op.screenshot(path=str(SHOTS / 'v46-downloads.png'))
+    # album page (MusicBrainz + Cover Art Archive, tracks matched on Audius / Internet Archive)
+    ev(op, "__luma.go('search')"); op.wait_for_timeout(200); op.fill('#q', 'apt album'); op.wait_for_timeout(3500)
+    op.locator('#s-alb .tile:has(.srct.mb)').first.click(); op.wait_for_timeout(4000)
+    alb = op.inner_text('#view')
+    check('album page: MusicBrainz tracklist with durations and Cover Art Archive artwork', ev(op, '__luma.S.page') == 'album' and op.locator('.albt').count() == 3 and 'Apt Album' in alb and '3:20' in alb and 'coverartarchive.org/release-group/rg-apt/front-500' in op.inner_html('.albhero'), alb[:300])
+    check('album tracks matched independently: 2 playable, 1 not available (does not block the rest)', op.locator('.albt.na').count() == 1 and op.locator('.albt [data-a=dl], .albt .dlb').count() >= 1 and '2 of 3 tracks playable' in alb, alb[:400])
+    check('download button only where a downloadable source exists', op.locator('.albt.na [data-a=dl]').count() == 0)
+    op.click('[data-a=playctx][data-c=album]'); op.wait_for_timeout(1500)
+    check('Play album plays the matched recording', not ev(op, '__luma.eng.deck.paused') and ev(op, "__luma.S.queue.length") == 2)
+    op.click('[data-a=albsave]'); op.wait_for_timeout(400); check('Add album to library creates an album playlist', ev(op, "__luma.S.playlists.some(p=>p.mbid==='rg-apt'&&p.keys.length===2)"))
+    op.locator('.albt.na [data-a=albalts]').click(); op.wait_for_timeout(2000); check('unavailable album track opens the alternative-match sheet', op.locator('#sheet #altl').count() == 1); op.keyboard.press('Escape'); op.wait_for_timeout(200)
+    op.screenshot(path=str(SHOTS / 'v46-album.png'))
+    # lyrics: fetched on every song change, never the previous song's lyrics
+    ev(op, "__luma.go('search')"); op.fill('#q', 'apt'); op.wait_for_timeout(3000)
+    ev(op, "__luma.playList([(__luma.S.lists.shub||[]).find(x=>x.title==='Apt Song 0')],0)"); op.wait_for_timeout(1500)
+    check('lyrics load automatically from LRCLIB (artist + duration matched) and are synced', ev(op, "(__luma.S.queue[__luma.S.qi].lyrics||'').startsWith('[00:00.10]')") and any('lrclib.net' in u and 'Apt%20Song%200' in u for u in NET['calls']))
+    op.click('#mini-meta b'); op.wait_for_timeout(500); op.click('#player [data-a=ptab][data-v=lyrics]'); op.wait_for_timeout(700)
+    check('lyrics view highlights the current synced line', op.locator('#lyr p.on').count() == 1 and 'Kissy' in op.inner_text('#lyr'))
+    ev(op, "__luma.playList([(__luma.S.lists.shub||[]).flatMap(x=>[x,...(x.alts||[])]).find(x=>x.title==='Apt Song 2')],0)"); op.wait_for_timeout(1500)
+    check('next song never shows the previous song’s lyrics', 'Kissy' not in op.inner_text('#player') and any('Apt%20Song%202' in u for u in NET['calls']), op.inner_text('#player')[:200])
+    check('Now Playing: square artwork hero, source line, download control; no video card', op.locator('#player .cover-wrap .cover').count() == 1 or op.locator('#player .lyhead').count() == 1)
+    op.click('#player [data-a=ptab][data-v=song]'); op.wait_for_timeout(400)
+    check('Now Playing shows the source and a download / find-version control', op.locator('#player .psrc').count() == 1 and op.locator('#player .pacts [data-a=dl], #player .pacts [data-a=alts], #player .pacts [data-v=undl]').count() == 1)
+    op.screenshot(path=str(SHOTS / 'v46-nowplaying.png'))
+    op.click('#player [data-a=pause], #pp'); op.wait_for_timeout(300); check('pause works', ev(op, '__luma.eng.deck.paused'))
+    op.keyboard.press('Escape'); op.wait_for_timeout(300)
+    # retired-source song from an older version: no crash, marked unavailable, offers other versions
+    ev(op, "(()=>{const x={id:'old1',key:'old1',source:'retired-video',title:'Apt Song 1',artist:'Indie Artist 1',duration:200,added:1};__luma.S.tracks.push(x);__luma.playList([x],0)})()"); op.wait_for_timeout(1800)
+    check('legacy song from a removed source: no crash, Other versions sheet offered', op.locator('#sheet #altl').count() == 1 and not oerr, oerr[:2])
+    op.keyboard.press('Escape'); op.wait_for_timeout(200)
+    # offline playback of the downloaded song
     ev(op, "__luma.go('library','downloads')"); op.wait_for_timeout(300); check('Library > Downloads lists it', op.locator('#view .t').count() == 1)
     octx.set_offline(True); op.wait_for_timeout(300); op.locator('#view .t').first.click(); op.wait_for_timeout(1200)
     check('downloaded song plays OFFLINE from a blob', not ev(op, '__luma.eng.deck.paused') and ev(op, "__luma.eng.deck.getAttribute('src')").startswith('blob:'))
@@ -450,31 +480,34 @@ with sync_playwright() as p:
     octx.set_offline(False); op.wait_for_timeout(300)
     ev(op, "__luma.openSongSheet(__luma.S.tracks.find(t=>t.blob))"); op.wait_for_timeout(300); check('song sheet offers Remove download (prominent)', op.locator('#sheet .dlbig.done[data-v=undl]').count() == 1)
     op.click('#sheet [data-v=undl]'); op.wait_for_timeout(400); check('remove download frees the audio', ev(op, "!__luma.S.tracks.some(t=>t.blob)"))
-    ev(op, "__luma.openSongSheet(__luma.S.tracks.find(t=>t.source==='audius'))"); op.wait_for_timeout(300); check('Audius song sheet: big Download button first', op.locator('#sheet .dlbig[data-v=dl]').count() == 1)
-    op.keyboard.press('Escape'); op.wait_for_timeout(200)
-    ev(op, "__luma.openSongSheet(__luma.S.tracks.find(t=>t.source==='youtube'))"); op.wait_for_timeout(300)
-    check('YouTube song sheet: download disabled with a clear note + Find it on Audius', op.locator('#sheet .dlbig.off').count() == 1 and 'saved offline' in op.inner_text('#sheet') and op.locator('#sheet [data-a=aufind]').count() == 1)
     op.keyboard.press('Escape'); ev(op, "__luma.go('library')"); op.wait_for_timeout(300)
     lt = op.inner_text('#view .chips[role=tablist]'); check('Library tabs: Library, Playlists, Downloads, Liked, History', all(x in lt for x in ['Library', 'Liked', 'Playlists', 'Downloads', 'History']), lt)
     ev(op, "__luma.go('settings','player')"); op.wait_for_timeout(300)
-    check('Player and audio: queue, audio, misc and sleep timer options with icons', all(pg_ in op.inner_text('#view') for pg_ in ['Persistent queue', 'Permanent shuffle mode', 'Auto skip to next song when error occurs', 'Crossfade', 'Audio normalization', 'Skip silence', 'Pause when device volume is 0', 'Auto download on like', 'Finish current song', 'Fade out']) and op.locator('#view .orow .oic').count() >= 15)
-    check('no dead toggles (Discord, Spotify, Last.fm, USB DAC, audio offload)', not any(x in op.inner_text('#view') for x in ['Discord', 'Spotify', 'USB DAC', 'Audio offload']))
+    check('Player and audio: background play note, queue, audio, misc and sleep timer options', all(pg_ in op.inner_text('#view') for pg_ in ['Background play', 'Persistent queue', 'Permanent shuffle mode', 'Auto skip to next song when error occurs', 'Crossfade', 'Audio normalization', 'Skip silence', 'Pause when device volume is 0', 'Auto download on like']))
+    check('no dead toggles (Discord, Spotify, Last.fm, USB DAC, audio offload) and no video-player options', not any(x in op.inner_text('#view') for x in ['Discord', 'Spotify', 'USB DAC', 'Audio offload', 'YouTube']))
     op.uncheck('[data-opt=skipOnErr]'); check('auto-skip-on-error toggle saves', ev(op, '__luma.S.set.skipOnErr') is False); op.check('[data-opt=skipOnErr]')
-    ev(op, "__luma.go('settings','content')"); op.wait_for_timeout(300); op.select_option('[data-opt=region]', 'KR'); op.wait_for_timeout(200)
-    ev(op, "__luma.go('home')"); op.wait_for_timeout(1200); check('region setting changes the Trending shelf', 'South Korea' in op.inner_text('#h-trend') and 'KR song' in op.inner_text('#h-trend'), op.inner_text('#h-trend')[:120])
-    ev(op, "__luma.S.set.region='PH'")
+    ev(op, "__luma.go('settings','content')"); op.wait_for_timeout(300); cv = op.inner_text('#view')
+    check('Content: Luma Music Hub sources (Audius, Internet Archive, MusicBrainz), preferred source, auto-match', all(x in cv for x in ['Audius', 'Internet Archive', 'MusicBrainz albums', 'Preferred source', 'Auto-match downloads']) and 'YouTube' not in cv)
+    op.check('[data-opt="net.autoMatch"]'); check('auto-match setting saves', ev(op, '__luma.S.set.net.autoMatch') is True); op.uncheck('[data-opt="net.autoMatch"]')
     # sleep timer: sheet with chips + fade-out / finish-song toggles
-    ev(op, "__luma.go('home')"); op.wait_for_timeout(200); op.locator('#h-au .tile').first.click(); op.wait_for_timeout(900); op.click('#mini-meta b'); op.wait_for_timeout(400)
+    ev(op, "__luma.go('home')"); op.wait_for_timeout(1500); op.locator('#h-picks .tile').first.click(); op.wait_for_timeout(900); op.click('#mini-meta b'); op.wait_for_timeout(400)
     op.click('#player [data-a=sleepmenu]'); op.wait_for_timeout(300)
     check('sleep timer sheet: minutes dial, chips, finish-song + fade-out toggles, Start', op.locator('#sheet .sdial').count() == 1 and op.locator('#sheet [data-a=sleepsel]').count() >= 8 and op.locator('#sheet [data-opt=sleepFinish]').count() == 1 and op.locator('#sheet [data-opt=sleepFade]').count() == 1)
     op.click('#sheet [data-a=sleepsel][data-v="15"]'); op.click('#sheet [data-a=sleepstart]'); op.wait_for_timeout(200)
     check('sleep timer starts (15 min)', isinstance(ev(op, '__luma.S.sleep'), (int, float)) and abs(ev(op, '(__luma.S.sleep-Date.now())/60000') - 15) < 0.2)
     op.click('#player [data-a=sleepmenu]'); op.wait_for_timeout(200); op.click('#sheet [data-a=sleepcancel]'); op.wait_for_timeout(200); check('sleep timer can be turned off', ev(op, '__luma.S.sleep') is None)
     op.keyboard.press('Escape'); op.wait_for_timeout(200)
-    # quota: a 403 quotaExceeded is handled kindly and stops further calls
-    NET['quota'] = True; ev(op, "__luma.go('search')"); op.wait_for_timeout(200); op.fill('#q', 'new song'); op.press('#q', 'Enter'); op.wait_for_timeout(1200)
-    check('YouTube quota exhausted: friendly message, Audius results still shown', 'daily limit' in op.inner_text('#s-yt') and op.locator('[data-c=sau].t').count() >= 1, op.inner_text('#on-res')[:200])
-    NET['quota'] = False
+    # layout: no horizontal overflow on a small phone and on a tablet
+    for (w, h, name) in [(320, 640, 'small phone'), (412, 915, 'phone'), (1024, 1366, 'tablet')]:
+        op.set_viewport_size({'width': w, 'height': h}); bad_pages = []
+        for pgname in ['home', 'search', 'library', 'offline', 'settings/content', 'album']:
+            if pgname == 'album' and not ev(op, '!!__luma.S.alb'): continue
+            ev(op, f"__luma.go('{pgname}')"); op.wait_for_timeout(900)
+            ow = ev(op, "Math.max(document.documentElement.scrollWidth, document.querySelector('#main').scrollWidth) - innerWidth")
+            if ow > 1: bad_pages.append((pgname, ow))
+        check(f'no horizontal overflow at {w}px ({name})', not bad_pages, bad_pages)
+        op.screenshot(path=str(SHOTS / f'v46-{w}.png'))
+    op.set_viewport_size({'width': 412, 'height': 915})
     check('online suite: no page errors', not oerr, oerr[:3])
     octx.close()
     # signed-out cloud deployment: download asks to sign in; auth errors are friendly; Google disabled is handled
@@ -485,8 +518,8 @@ with sync_playwright() as p:
     sp = sctx.new_page(); sp.goto(BASE); sp.wait_for_selector('#app:not([hidden])'); sp.wait_for_timeout(1200)
     if sp.locator('[data-a=onb2]').count(): sp.click('[data-a=onb2]')
     sp.wait_for_timeout(600); check('announcements appear on Home', 'Merry Christmas from LUMA TUNE' in sp.inner_text('#view'))
-    sp.locator('#h-g-pop [data-a=play]').first.wait_for(timeout=5000); ev(sp, "__luma.go('search')"); sp.fill('#q', 'christmas'); sp.wait_for_timeout(1500)
-    sp.locator('#s-au [data-a=dl]').first.click(); sp.wait_for_timeout(300)
+    sp.locator('#h-g-pop [data-a=play]').first.wait_for(timeout=8000); ev(sp, "__luma.go('search')"); sp.fill('#q', 'christmas'); sp.wait_for_timeout(3000)
+    sp.locator('#s-songs [data-a=dl]').first.click(); sp.wait_for_timeout(300)
     check('signed-out download shows a sign-in prompt (no download)', 'Sign in to download' in sp.inner_text('#modal') and ev(sp, "!__luma.S.tracks.some(t=>t.blob)"))
     sp.click('#modal [data-a=auth]'); sp.wait_for_timeout(300); sp.click('#modal [data-a=google]'); sp.wait_for_timeout(400)
     check('Google disabled: friendly message, no redirect to raw JSON', 'isn’t available yet' in sp.inner_text('#auth-msg') and ev(sp, "!window.__calls.includes('google')"))

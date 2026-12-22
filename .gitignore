@@ -1,8 +1,9 @@
 node_modules/
 www/
-android/
+/android/
 tests/media/
 .env
 *.jks
 *.keystore
 shots/
+__pycache__/

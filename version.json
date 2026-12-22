@@ -1,5 +1,5 @@
 {
- "version": "4.5.0",
+ "version": "4.6.0",
  "released": "2026-12-22",
- "notes": "New Downloads page (Downloaded / In progress) with a real download manager: parallel downloads, pause, resume, retry, cancel all, Wi-Fi only, real error reasons, no download limit, Download all on playlists. Apple-Music-style lyrics: word-by-word fill on every synced song and a smoother sync clock. 'Find a free MP3' for YouTube songs."
+ "notes": "YouTube integration removed completely (player, search, cards, settings, warnings). New Luma Music Hub: one smart search across Audius, Internet Archive and MusicBrainz with duplicates merged and a source badge on every result. Albums with MusicBrainz track lists and Cover Art Archive covers; tracks are matched on Audius / Internet Archive. Downloads only when the provider allows it (Audius artist-enabled downloads, Internet Archive CC MP3s), verified before they count, with an Android background download worker (WorkManager + notification). 'Other versions' alternative matching with remix / cover / live flags and an optional auto-match setting. Lyrics are fetched for every new song and checked against artist and duration."
 }

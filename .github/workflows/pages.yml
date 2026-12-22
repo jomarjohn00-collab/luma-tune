@@ -2,8 +2,6 @@ name: Deploy web to GitHub Pages
 on:
   push: { branches: [main] }
   workflow_dispatch: {}
-  schedule:
-    - cron: '15 20 * * *'   # daily 04:15 Manila: refresh the YouTube shelves (yt-shelves.json)
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
@@ -57,30 +55,23 @@ jobs:
           SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
           AI_FUNCTION: ${{ vars.AI_FUNCTION }}
-          YT_API_KEY: ${{ vars.YT_API_KEY }}
         run: |
           if [ -n "$SUPABASE_URL" ]; then
-            node -e 'const c={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY,AI_FUNCTION:process.env.AI_FUNCTION||"ai-assistant",YT_API_KEY:process.env.YT_API_KEY||""};
+            node -e 'const c={SUPABASE_URL:process.env.SUPABASE_URL,SUPABASE_ANON_KEY:process.env.SUPABASE_ANON_KEY,AI_FUNCTION:process.env.AI_FUNCTION||"ai-assistant"};
               if(!/^https:\/\//.test(c.SUPABASE_URL)) throw new Error("SUPABASE_URL must start with https://");
               if(/service_role/.test(Buffer.from((c.SUPABASE_ANON_KEY.split(".")[1]||""),"base64").toString())) throw new Error("Refusing to publish a service_role key. Use the anon key.");
               require("fs").writeFileSync("config.js","// generated at deploy time from public repository variables\nwindow.LUMA_CONFIG = "+JSON.stringify(c)+";\n")'
             echo "Cloud mode config written"; else
-            node -e 'require("fs").writeFileSync("config.js","// generated at deploy time from public repository variables\nwindow.LUMA_CONFIG = "+JSON.stringify({SUPABASE_URL:"",SUPABASE_ANON_KEY:"",AI_FUNCTION:"ai-assistant",YT_API_KEY:process.env.YT_API_KEY||""})+";\n")'
+            node -e 'require("fs").writeFileSync("config.js","// generated at deploy time from public repository variables\nwindow.LUMA_CONFIG = "+JSON.stringify({SUPABASE_URL:"",SUPABASE_ANON_KEY:"",AI_FUNCTION:"ai-assistant"})+";\n")'
             echo "No SUPABASE_URL variable: deploying in Local Mode"; fi
-          if [ -n "$YT_API_KEY" ]; then echo "YouTube search enabled"; else echo "No YT_API_KEY variable: YouTube sections hidden"; fi
       - uses: actions/setup-node@v4
         with: { node-version: 20 }
-      - name: Build YouTube shelves (official Data API; reuses a copy younger than 20 h to save quota; never fails the deploy)
-        env:
-          YT_API_KEY: ${{ vars.YT_API_KEY }}
-          YT_REFERER: https://jomarjohn00-collab.github.io/luma-tune/
-        run: node scripts/yt-shelves.mjs yt-shelves.json || echo "shelves step failed; keeping the committed copy"
       - name: Assemble site
         run: |
           mkdir _site
-          cp -r index.html config.js manifest.webmanifest sw.js version.json yt-shelves.json css js assets PRIVACY.md TERMS.md _site/
+          cp -r index.html config.js manifest.webmanifest sw.js version.json css js assets PRIVACY.md TERMS.md _site/
           touch _site/.nojekyll
-          for f in js/app.js js/core.js js/db.js js/engine.js js/cloud.js js/admin.js js/i18n.js js/i18n-fil.js js/features.js js/icons.js js/pitch-worklet.js js/online.js version.json yt-shelves.json; do test -f "_site/$f" || { echo "missing $f"; exit 1; }; done
+          for f in js/app.js js/core.js js/db.js js/engine.js js/cloud.js js/admin.js js/i18n.js js/i18n-fil.js js/features.js js/icons.js js/pitch-worklet.js js/online.js js/hub.js version.json; do test -f "_site/$f" || { echo "missing $f"; exit 1; }; done
           ls -R _site | head -50
       - uses: actions/upload-pages-artifact@v3
         with: { path: _site }
@@ -90,5 +81,5 @@ jobs:
         run: |
           sleep 10
           URL="${{ steps.d.outputs.page_url }}"
-          for p in "" index.html js/app.js js/features.js js/online.js js/pitch-worklet.js manifest.webmanifest sw.js version.json yt-shelves.json; do
+          for p in "" index.html js/app.js js/features.js js/online.js js/hub.js js/pitch-worklet.js manifest.webmanifest sw.js version.json; do
             code=$(curl -s -o /dev/null -w "%{http_code}" "$URL$p"); echo "$code $URL$p"; [ "$code" = "200" ] || exit 1; done
