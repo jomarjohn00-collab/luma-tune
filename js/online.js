@@ -1,4 +1,4 @@
-// LUMA TUNE v4.6.0 — online catalog building blocks used by the Luma Music Hub (js/hub.js).
+// LUMA TUNE v4.7.0 — online catalog building blocks used by the Luma Music Hub (js/hub.js).
 // • Audius public API (https://api.audius.co): full-length, free and legal streams from independent artists. A track is streamed
 //   only when the API marks it streamable and not gated, and offered for DOWNLOAD only when the artist made it downloadable
 //   (is_downloadable, not download-gated); downloads use the official /v1/tracks/{id}/download endpoint.

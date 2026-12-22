@@ -6,6 +6,7 @@ import android.content.pm.PackageManager;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.PowerManager;
+import android.view.WindowManager;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import androidx.work.BackoffPolicy;
@@ -33,12 +34,15 @@ import org.json.JSONObject;
  *    survive process death, wait for the network and retry with back-off. Files are verified before success is reported.
  *  - setPlaybackLock: partial wake lock + Wi-Fi lock while a song STREAMS, so the stream keeps flowing with the screen off.
  *    (The media notification / lock-screen controls / mediaPlayback foreground service come from @jofr/capacitor-media-session.)
+ *  - v4.7 setPlaying: tells MainActivity a song is playing, so the WebView (and its Web Audio graph: karaoke, EQ, pitch) keeps
+ *    running when the app is minimised or the screen is off. setSecure: FLAG_SECURE ("Disable screenshots" setting).
  */
 @CapacitorPlugin(name = "LumaNative")
 public class LumaNativePlugin extends Plugin {
     static volatile LumaNativePlugin instance;
     private PowerManager.WakeLock wakeLock;
     private WifiManager.WifiLock wifiLock;
+    static volatile boolean playing = false;
 
     @Override
     public void load() { instance = this; }
@@ -162,6 +166,25 @@ public class LumaNativePlugin extends Plugin {
                 if (wifiLock != null && wifiLock.isHeld()) wifiLock.release();
             }
         } catch (Exception ignored) { }
+        JSObject r = new JSObject(); r.put("on", on); call.resolve(r);
+    }
+
+    @PluginMethod
+    public void setPlaying(PluginCall call) {
+        playing = Boolean.TRUE.equals(call.getBoolean("on", false));
+        JSObject r = new JSObject(); r.put("on", playing); call.resolve(r);
+    }
+
+    @PluginMethod
+    public void setSecure(PluginCall call) {
+        final boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+        if (getActivity() == null) { call.reject("no activity"); return; }
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (on) getActivity().getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+                else getActivity().getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
+            } catch (Exception ignored) { }
+        });
         JSObject r = new JSObject(); r.put("on", on); call.resolve(r);
     }
 

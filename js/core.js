@@ -143,7 +143,8 @@ export const EQ_FREQS = [32, 64, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 export const EQ_PRESETS = {
   Flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'Bass Boost': [7, 6, 4, 2, 0, 0, 0, 0, 0, 0], 'Treble Boost': [0, 0, 0, 0, 0, 1, 3, 5, 6, 7],
   Vocal: [-2, -2, -1, 1, 3, 4, 3, 1, 0, -1], Rock: [5, 4, 2, 0, -1, -1, 1, 3, 4, 5], Pop: [-1, 1, 3, 4, 3, 0, -1, -1, 1, 2],
-  Jazz: [3, 2, 1, 2, -2, -2, 0, 1, 2, 3], Electronic: [5, 4, 1, 0, -2, 2, 1, 2, 4, 5], Classical: [4, 3, 2, 1, -1, -1, 0, 2, 3, 4]
+  Jazz: [3, 2, 1, 2, -2, -2, 0, 1, 2, 3], Electronic: [5, 4, 1, 0, -2, 2, 1, 2, 4, 5], Classical: [4, 3, 2, 1, -1, -1, 0, 2, 3, 4],
+  Normal: [3, 2, 0, 0, 0, 0, 0, 0, 1, 2], Dance: [6, 5, 3, 0, 0, -2, 0, 2, 4, 5], 'Hip-Hop': [6, 5, 2, 3, -1, -1, 1, -1, 2, 3], Acoustic: [4, 3, 2, 1, 2, 2, 3, 3, 3, 2], 'Late Night': [3, 3, 2, 1, 0, -1, -1, 0, 1, 1]
 };
 export const ACCENTS = ['#d4d4d8', '#8b5cf6', '#3b82f6', '#ef4444', '#22c55e', '#ec4899', '#f97316', '#14b8a6']; // v4.3: silver first (Black Liquid Glass default)
 
@@ -210,3 +211,29 @@ export const isHexColor = v => /^#[0-9a-f]{6}$/i.test(String(v || ''));
 export const isVersion = v => /^\d{1,3}\.\d{1,3}\.\d{1,3}(?:[-+][0-9A-Za-z.-]{1,20})?$/.test(String(v || ''));
 export const isHttpsUrl = v => { try { return new URL(v).protocol === 'https:'; } catch { return false; } };
 export const semitoneRatio = st => Math.pow(2, clamp(+st || 0, -24, 24) / 12);
+
+/* ---------- v4.7: audio stream info for the Details sheet (codec, bitrate, sample rate, channels) from the first bytes of a file ---------- */
+const MP3_BR = { '1-3': [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320], '1-2': [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384], '1-1': [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448], '2-3': [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160], '2-1': [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256] };
+const MP3_SR = { 3: [44100, 48000, 32000], 2: [22050, 24000, 16000], 0: [11025, 12000, 8000] };
+export function audioInfo(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || []); const kind = sniffAudio(b); const str = (o, n) => String.fromCharCode(...b.subarray(o, o + n));
+  const le32 = o => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0, le16 = o => b[o] | b[o + 1] << 8, be32 = o => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
+  const find = (s, from = 0) => { outer: for (let i = from; i + s.length <= b.length; i++) { for (let k = 0; k < s.length; k++) if (b[i + k] !== s.charCodeAt(k)) continue outer; return i; } return -1; };
+  if (kind === 'wav') { const f = find('fmt '); if (f < 0) return { codec: 'WAV' }; const fmt = le16(f + 8); return { codec: fmt === 3 ? 'WAV (float)' : fmt === 1 ? 'WAV (PCM)' : 'WAV', channels: le16(f + 10), sampleRate: le32(f + 12), bitrate: Math.round(le32(f + 16) * 8 / 1000), bits: le16(f + 22) }; }
+  if (kind === 'flac') { if (b.length < 26) return { codec: 'FLAC' }; const o = 8; const sr = (b[o + 10] << 12) | (b[o + 11] << 4) | (b[o + 12] >> 4); return { codec: 'FLAC', sampleRate: sr, channels: ((b[o + 12] >> 1) & 7) + 1, bits: (((b[o + 12] & 1) << 4) | (b[o + 13] >> 4)) + 1 }; }
+  if (kind === 'ogg') { const op = find('OpusHead'); if (op >= 0) return { codec: 'Opus', channels: b[op + 9], sampleRate: 48000, inputRate: le32(op + 12) }; const vb = find('\x01vorbis'); if (vb >= 0) { const nom = le32(vb + 20); return { codec: 'Vorbis', channels: b[vb + 11], sampleRate: le32(vb + 12), bitrate: nom && nom < 2e6 ? Math.round(nom / 1000) : null }; } return { codec: 'Ogg' }; }
+  if (kind === 'm4a') { const a = find('mp4a'), l = find('alac'); const i = a >= 0 ? a : l; if (i < 0) return { codec: 'AAC' }; return { codec: a >= 0 ? 'AAC' : 'ALAC', channels: (b[i + 20] << 8) | b[i + 21], sampleRate: be32(i + 28) >>> 16 }; }
+  if (kind === 'mp3' || kind === 'aac') {
+    let p = 0; if (str(0, 3) === 'ID3' && b.length > 10) p = 10 + ((b[6] << 21) | (b[7] << 14) | (b[8] << 7) | b[9]);
+    for (; p + 4 <= b.length; p++) {
+      if (b[p] !== 0xFF || (b[p + 1] & 0xE0) !== 0xE0) continue; const ver = (b[p + 1] >> 3) & 3, lay = (b[p + 1] >> 1) & 3, bri = b[p + 2] >> 4, sri = (b[p + 2] >> 2) & 3;
+      if (ver === 1 || lay === 0 || bri === 0 || bri === 15 || sri === 3) { if (kind === 'aac' && (b[p + 1] & 0xF6) === 0xF0) { const sf = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350][(b[p + 2] >> 2) & 15]; return { codec: 'AAC (ADTS)', sampleRate: sf || null, channels: ((b[p + 2] & 1) << 2) | (b[p + 3] >> 6) }; } continue; }
+      const layer = 4 - lay, v = ver === 3 ? 1 : 2; const table = MP3_BR[v + '-' + (v === 1 ? layer : layer === 1 ? 1 : 3)]; const sr = MP3_SR[ver][sri];
+      const vbr = find('Xing', p) >= 0 && find('Xing', p) < p + 64 || find('VBRI', p) >= 0 && find('VBRI', p) < p + 64;
+      return { codec: layer === 3 ? 'MP3' : 'MPEG Layer ' + layer, sampleRate: sr, channels: (b[p + 3] >> 6) === 3 ? 1 : 2, bitrate: table[bri], vbr: !!vbr };
+    }
+    return { codec: kind === 'aac' ? 'AAC' : 'MP3' };
+  }
+  if (kind === 'webm') return { codec: find('A_OPUS') >= 0 ? 'Opus (WebM)' : 'WebM' };
+  return {};
+}

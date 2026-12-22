@@ -1,6 +1,6 @@
-// LUMA TUNE V4.6 — main application (vanilla JS, offline-first PWA). Local Mode needs no server at all.
+// LUMA TUNE V4.7 — main application (vanilla JS, offline-first PWA). Local Mode needs no server at all.
 // Music comes from the Luma Music Hub (js/hub.js): Audius + Internet Archive audio, MusicBrainz / Cover Art Archive album metadata.
-import { fmt, esc, uid, clamp, parseLRC, toLRC, activeLine, activeWord, hasWordTiming, shiftLRC, plainLines, parseID3, titleFromFile, parseCommand, searchTracks, topBy, recommend, shuffleOrder, queueMove, sniffAudio, statsSummary, mergeSync, normalizePayload, isHexColor, EQ_FREQS, EQ_PRESETS, ACCENTS } from './core.js';
+import { fmt, esc, uid, clamp, parseLRC, toLRC, activeLine, activeWord, hasWordTiming, shiftLRC, plainLines, parseID3, titleFromFile, parseCommand, searchTracks, topBy, recommend, shuffleOrder, queueMove, sniffAudio, statsSummary, mergeSync, normalizePayload, isHexColor, EQ_FREQS, EQ_PRESETS, ACCENTS, audioInfo } from './core.js';
 import * as store from './db.js';
 import { Engine } from './engine.js';
 import { cloud, cloudEnabled, initCloud } from './cloud.js';
@@ -13,15 +13,17 @@ import * as OL from './online.js';
 import * as HUB from './hub.js';
 import { isNative, NATIVE_CALLBACK } from './cloud.js'; // isNative() is a function
 import { tr as tt } from './i18n.js';
+import * as LY from './lyrics.js';
 
 export { APP_VERSION };
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const DEFAULTS = { theme: 'amoled', accent: '#d4d4d8', blur: 18, glass: 62, wall: null, eq: Array(10).fill(0), bass: 0, treble: 0, speed: 1, keepPitch: true, pitch: 0, pitchLite: false, balance: 0, vol: .8, muted: false, crossfade: 0, normalize: false, mono: false, vocal: 'off', customEq: {}, onboarded: false,
-  lang: null, artStyle: 'rounded', artBg: true, lyr: { size: 30, align: 'left', autoScroll: true, words: true, offset: 0, lookup: true, embedded: true, auto: true, blur: true, tapSeek: true }, largeText: false, reduceMotion: false, highContrast: false, micOk: false, setTs: {},
+  lang: null, artStyle: 'rounded', artBg: true, lyr: { size: 30, align: 'left', autoScroll: true, words: true, offset: 0, lookup: true, embedded: true, auto: true, blur: true, tapSeek: true, trans: true, autoTrans: true, transLang: '', transBy: 'free', roman: true, ctl: 'auto', src: { bl: true, ne: true, lrclib: true } }, largeText: false, reduceMotion: false, highContrast: false, micOk: false, setTs: {},
   perf: { preset: 'balanced', ...PERF_PRESETS.balanced }, dynColor: false, resumePlay: true, corners: 'round', fontSize: 100, navLabels: true, miniStyle: 'float', vizOn: true, gapless: true, skipSilence: false, resume: true, autoNext: true, infinite: false, defShuffle: false, defRepeat: 'off',
-  priv: { pauseHistory: false, keepSearches: true }, lb: { on: false, token: '', user: '', nowPlaying: true }, media: { seekButtons: true, seekStep: 10, artwork: true }, net: { offlineOnly: false, audius: true, archive: true, musicbrainz: true, prefer: 'audius', autoMatch: false, dlMaxMB: 0, dlConc: 3, dlWifi: false, dlRetry: true }, pins: [], moods: {}, maxCache: 200, dev: { fps: false }, startPage: 'home', searchLyrics: true, skipOnErr: true, pauseZero: false, autoDlLike: false, sleepFinish: false, sleepFade: true };
+  priv: { pauseHistory: false, keepSearches: true }, lb: { on: false, token: '', user: '', nowPlaying: true }, media: { seekButtons: true, seekStep: 10, artwork: true }, net: { offlineOnly: false, audius: true, archive: true, musicbrainz: true, prefer: 'audius', autoMatch: false, dlMaxMB: 0, dlConc: 3, dlWifi: false, dlRetry: true }, pins: [], moods: {}, maxCache: 200, dev: { fps: false }, startPage: 'home', searchLyrics: true, skipOnErr: true, pauseZero: false, autoDlLike: false, sleepFinish: false, sleepFade: true,
+  vlevel: 0, look: { refract: true, tint: true, haptics: false, noShots: false, nerd: false, hiFps: false }, ai: { provider: 'openrouter', base: 'https://openrouter.ai/api/v1', key: '', model: 'openai/gpt-4o-mini' } };
 const LEGACY_ACCENT = '#8b5cf6'; // v4.2 default accent
-const NOSYNC = new Set(['perfAuto44', 'v43look', 'mig46', 'wall', 'micOk', 'setTs', 'onboarded', 'lb', 'perf', 'dev', 'maxCache']); // device-local settings
+const NOSYNC = new Set(['ai', 'perfAuto44', 'v43look', 'mig46', 'wall', 'micOk', 'setTs', 'onboarded', 'lb', 'perf', 'dev', 'maxCache']); // device-local settings
 const S = { tracks: [], playlists: [], plDeleted: {}, history: [], set: structuredClone(DEFAULTS), queue: [], orig: [], qi: -1, shuffle: false, repeat: 'off', page: 'home', ptab: 'song', user: null, profile: null, perms: [], flags: {}, anns: [], notifs: [], chat: [], lists: {}, sleep: null, app: {},
   online: navigator.onLine, sync: { state: 'idle', at: null, base: null }, shared: [], errs: 0, lyrFs: false,
   srcName: '', qlock: false, cfilter: 'all', incognito: false, aod: false, sub: '', lview: null, ltab: 'library', stab: 'explore', mood: null, searches: [], lbQueue: [], cacheKeys: new Set(), sheet: null, genre: null, oc: {}, ov: null, dlProg: {}, lyrTried: new Set(), lyrBusy: null, alb: null };
@@ -49,7 +51,7 @@ function applyBranding() {
 }
 function applyAudioSettings() {
   const s = S.set; eng.setVolume(s.muted ? 0 : s.vol); eng.crossfade = s.crossfade; eng.setSpeed(s.speed, s.keepPitch);
-  s.eq.forEach((g, i) => eng.setEq(i, g)); eng.setBass(s.bass); eng.setTreble(s.treble); eng.setNormalize(s.normalize); eng.setMono(s.mono); eng.setVocalMode(s.vocal); eng.setBalance(s.balance);
+  s.eq.forEach((g, i) => eng.setEq(i, g)); eng.setBass(s.bass); eng.setTreble(s.treble); eng.setNormalize(s.normalize); eng.setMono(s.mono); eng.setVocalMode(s.vocal, s.vlevel); eng.setBalance(s.balance);
   if (s.pitch && flag('pitch_shift')) eng.setPitch(s.pitch, s.pitchLite); eng.setBass(s.bass); applyTrackAnalysis();
 }
 
@@ -256,7 +258,7 @@ P.home = () => {
   const mine = `${pins.length ? sec(tt('Speed dial'), `<div class="dial">${pins.map((x, i) => `<button class="dtile press" data-a="play" data-c="pins" data-i="${i}" aria-label="${esc(x.title)}">${art(x, 'sq')}<b>${esc(x.title)}</b></button>`).join('')}</div>`) : ''}${rec.length ? sec(t('recentlyPlayed'), shelf(rec, 'recent'), `<a data-a="lview" data-v="history" href="#library">${t('seeAll')}</a>`) : ''}`;
   if (!netOk()) return `${anns}${hero}<div class="empty glass">${ic('offline')}<p>${S.set.net.offlineOnly ? tt('Offline-only mode is on.') : tt('You are offline.')} ${tt('Downloaded songs still play.')}</p></div>${dls.length ? sec(tt('Downloads'), shelf(dls, 'dlh')) : ''}${mine}`;
   const see = id => `<button class="link" data-a="genre" data-v="${id}">${t('seeAll')}</button>`;
-  const body = slot('h-picks', tt('Picks for you')) + (seasonal() ? slot('h-xmas', '🎄 ' + tt('Christmas songs'), see('christmas')) : '') + mine + (iaOn() ? slot('h-ia', `${ic('download')} ${tt('Free to download')}`, '<small class="tag">Internet Archive · CC</small>') : '') + OL.GENRES.map(g => slot('h-g-' + g.id, esc(tt(g.label)), see(g.id))).join('');
+  const body = slot('h-picks', tt('Picks for you')) + homeSlots47() + (seasonal() ? slot('h-xmas', '🎄 ' + tt('Christmas songs'), see('christmas')) : '') + mine + (iaOn() ? slot('h-ia', `${ic('download')} ${tt('Free to download')}`, '<small class="tag">Internet Archive · CC</small>') : '') + OL.GENRES.map(g => slot('h-g-' + g.id, esc(tt(g.label)), see(g.id))).join('');
   setTimeout(loadHome, 0);
   return `${anns}${hero}${gchipsHtml()}${body}${cur8}`;
 };
@@ -274,6 +276,7 @@ async function loadHome() {
   const fill = async (id, fn) => { if (!$('#' + id)) return; let html = ''; try { html = await fn(); } catch (e) { log('home ' + id, e.message); html = `<p class="mut sm">${tt('Could not load this right now.')} <button class="link" data-a="homeretry">${tt('Retry')}</button></p>`; }
     if (tok !== homeTok) return; const box = $('#' + id); if (!box) return; if (html === null) { box.remove(); return; } const sk = box.querySelector('.skel'); if (sk) sk.outerHTML = html; fillVirtual(); };
   fill('h-picks', async () => { const l = await picksList(); return l.length ? shelf(l, 'hpicks') : null; });
+  homeFill47(fill);
   if (seasonal()) fill('h-xmas', async () => { const r = await Promise.allSettled([auOn() ? cached('au:pl:christmas', 120, () => OL.auPlaylists('christmas')) : [], auOn() ? cached('au:q:christmas', 120, () => OL.auSearch('christmas')) : []]);
     const [pl, at] = r.map(x => x.status === 'fulfilled' ? x.value : []); if (!pl.length && !at.length) return null; return `${pl.length ? plCards(pl.slice(0, 10), 'hxmaspl') : ''}${at.length ? shelf(at, 'hxmas') : ''}`; });
   if (iaOn()) fill('h-ia', async () => { const l = await cached('ia:home', 720, () => OL.iaSearch('netlabel', fetch, { items: 8, perItem: 3, limit: 24 })); return l.length ? shelf(l, 'hia') : null; });
@@ -550,7 +553,7 @@ SUB.updates = () => card(`<div class="row sp"><b>LUMA TUNE</b><span class="tag v
   + `<h2>${tt('Release notes')}</h2>` + card(`<b>${APP_VERSION}</b><ul class="notes">${RELEASE_NOTES.map(x => `<li>${tt(x)}</li>`).join('')}</ul>${S.app.release_notes ? `<p class="mut" style="white-space:pre-wrap">${esc(S.app.release_notes)}</p>` : ''}`);
 SUB.about = () => card(`<div class="row"><img src="assets/logo-transparent.png" width="48" height="48" alt=""><div><b>LUMA TUNE ${APP_VERSION}</b><br><small class="mut">PLAY. DISCOVER. FEEL. · ${tt('Free forever')}</small></div></div><p class="mut sm">${tt('Luma Music Hub: free full songs from Audius, Creative Commons music from the Internet Archive, album info from MusicBrainz and Cover Art Archive, lyrics from LRCLIB, and your own files. No ads, no scraping.')}</p><div class="row"><a class="btn sm" href="PRIVACY.md" target="_blank">${tt('Privacy')}</a><a class="btn sm" href="TERMS.md" target="_blank">${tt('Terms')}</a></div>`)
   + `<h2>${tt('What works today')}</h2><div class="glass pad"><table>${[[tt('Local library, offline playback, session restore'), tt('Working')], [tt('EQ, bass, speed, crossfade, gapless, normalize, skip silence'), tt('Working')], [tt('Independent pitch shift'), eng.pitchSupported ? tt('Working') : tt('Not supported in this browser')], [tt('Instrumental / vocal-only'), tt('Approximate')], [tt('Synced and word-by-word lyrics, LRCLIB lookup'), tt('Working')], [tt('ListenBrainz scrobbling'), tt('Working (needs your token)')], [tt('Accounts, cloud sync, admin, 2FA'), cloudEnabled ? tt('Configured') : tt('Needs Supabase setup')], [tt('Background playback and background downloads (Android app)'), tt('Working')], [tt('Push notifications, AI stem separation'), tt('Not included')]].map(([a, b]) => `<tr><td>${a}</td><td><span class="tag">${b}</span></td></tr>`).join('')}</table></div>`;
-const RELEASE_NOTES = ['Luma Music Hub is the new main source: one search across Audius, Internet Archive and MusicBrainz, with duplicate songs merged and a badge for every source','Albums: MusicBrainz track lists and Cover Art Archive covers. Play, shuffle, add to library and download the tracks that have a downloadable source','Downloads only when the provider allows it, with background downloads on Android that keep going with the screen off','Other versions: when a song can’t be downloaded, LUMA TUNE finds the same song on other providers and flags remixes, covers and live versions','Downloads page: Downloaded (songs, albums, artists, playlists, storage) and In progress (active, queued, paused, failed) with speed and time left','Lyrics load for every new song and never show the previous song’s lyrics','The old video player, its cards, warnings and settings are gone'];
+const RELEASE_NOTES = ['Liquid Glass 2: specular glass edges, light refraction where the phone supports it, an album-art tinted background and springy motion. Disable blur, Disable animations and Pure black are in Settings › Appearance','Streaming-app style player: colours from the album art, Queue, Sleep timer, Karaoke and Lyrics buttons, Equalizer with presets, Tempo and Pitch, Details (Information / Details / Numbers) and Refetch artwork. Audio and album art only, no video','Vocal / instrumental: Original, Instrumental (voice removed) or Vocals only, with a level slider. Works in real time and keeps playing with the screen off','Word-by-word lyrics from Better Lyrics, NetEase Cloud Music and LRCLIB, searched together with the best match picked. Shows which provider found them. Lyrics menu: Edit, Refetch, Translate, Lyrics sync, Search, Show translation, Player controls','Lyrics translation under every line with a free translator or your own AI key (OpenRouter, OpenAI, Groq or any OpenAI-compatible service), plus romanization for Korean, Japanese and Chinese','New Home shelves: Mixed for you, Forgotten favorites, Similar to your top artist, New releases and Top mixes. Listening Stats now has a period selector','Background play: the karaoke, EQ and pitch effects keep running when the app is minimised or the screen is off. New Vibration and Disable screenshots options, and Stats for nerds in Developer options'];
 /* ---------- settings pages (only options that really work) ---------- */
 SUB.player = () => { const s = S.set;
   return ogroup(tt('Background play'), `<p class="onote">${ic('info')} ${tt('Songs keep playing when you leave the app, lock the phone or turn the screen off, with controls on the lock screen, in the notification and on Bluetooth headsets.')}</p>${LN() ? `<p class="onote">${ic('info')} ${tt('If music or downloads stop with the screen off, set LUMA TUNE to “Unrestricted” in Android Settings › Apps › LUMA TUNE › Battery.')}</p>` : ''}`)
@@ -635,8 +638,8 @@ function renderPlayer(force = false) {
   let h;
   if (lyr) { const Ly = lyricsOf(tr); S.lyr = Ly;
     h = `<div class="lyhead"><button class="handle" data-a="ptab" data-v="song" aria-label="${tt('Back to Now Playing')}"><i></i></button><div class="row nowrap">${art(tr, 'sm')}<div class="mq grow"><b><span>${esc(tr.title)}</span></b><small><button class="alink" data-a="artist" data-id="${tr.id}">${esc(tr.artist)}</button></small></div><button class="ib glass press" data-a="songsheet" data-id="${tr.id}" aria-label="${t('more')}">${ic('more')}</button></div></div>
-<div class="lyrics ${L.align === 'left' ? 'left' : ''} ${L.blur !== false ? 'blur' : ''}" id="lyr" style="--lyr:${L.size}px" aria-label="${t('lyrics')}">${Ly.lines.length ? `<button class="achip press" data-a="filter-artist" data-v="${esc(tr.artist)}">${ic('queue')} ${esc(tr.artist)}</button>` + Ly.lines.map((l, i) => `<p data-a="seeklyric" data-i="${i}">${l.words ? l.words.map((w, k) => `<span class="w" data-k="${k}">${esc(w.text)}</span>`).join('') : esc(l.text || '♪')}</p>`).join('') : `<div class="empty"><p>${S.lyrBusy === tr.id ? tt('Searching lyrics…') : S.lyrTried.has(tr.key) ? tt('No lyrics found for this song.') : t('noLyrics')}</p></div>`}</div>
-<div class="lytools"><small class="mut">${Ly.lines.length ? (Ly.words && !Ly.est ? '✔ ' + t('wordSynced') : Ly.synced ? tt('Line-synced lyrics') : t('plainLyrics')) + (tr.lyrSrc ? ' · ' + esc(tr.lyrSrc) : '') : ''}</small><div class="row center">${flag('lyrics_lookup') && S.set.lyr.lookup ? `<button class="btn xs" data-a="findlyrics">${t('findOnline')}</button>` : ''}<button class="btn xs" data-a="editlyrics">${t('edit')}</button><button class="btn xs" data-a="importlrc">${t('importLrc')}</button><button class="btn xs" data-a="exportlrc">${t('exportLrc')}</button><button class="btn xs" data-a="lyrfs" aria-pressed="${S.lyrFs}">${S.lyrFs ? t('exitFullscreen') : t('fullscreen')}</button><button class="btn xs" data-a="lyropts" aria-label="${tt('Lyrics display')}">Aa</button></div></div>
+<div class="lyrics ${L.align === 'left' ? 'left' : ''} ${L.blur !== false ? 'blur' : ''}" id="lyr" style="--lyr:${L.size}px" aria-label="${t('lyrics')}">${Ly.lines.length ? `<button class="achip press" data-a="filter-artist" data-v="${esc(tr.artist)}">${ic('queue')} ${esc(tr.artist)}</button>` + Ly.lines.map((l, i) => `<p data-a="seeklyric" data-i="${i}"><span class="lw">${l.words ? l.words.map((w, k) => `<span class="w" data-k="${k}">${esc(w.text)}</span>`).join('') : esc(l.text || '♪')}</span>${lyrExtra(tr, i)}</p>`).join('') : `<div class="empty">${S.lyrBusy === tr.id ? lyrSearchingHtml(tr) : `<p>${S.lyrTried.has(tr.key) ? tt('No lyrics found for this song.') : t('noLyrics')}</p><div class="row center"><button class="btn xs press" data-a="lyrrefetch">${ic('refresh')} ${tt('Refetch')}</button><button class="btn xs press" data-a="lyrsearch">${ic('search')} ${t('search')}</button><button class="btn xs press" data-a="editlyrics">${ic('edit')} ${t('edit')}</button></div>`}</div>`}</div>
+<div class="lytools"><small class="mut lsrc">${Ly.lines.length ? (Ly.words && !Ly.est ? '✔ ' + t('wordSynced') : Ly.synced ? tt('Line-synced lyrics') + (Ly.est ? ' · ' + tt('estimated word timing') : '') : t('plainLyrics')) + (tr.lyrSrc ? ' · ' + tt('Source') + ': ' + esc(tr.lyrSrc) : '') + lyrXNote(tr) : ''}</small><div class="row center nowrap">${karaokeBtn('btn xs')}<button class="btn xs press ${S.set.lyr.trans ? 'on' : ''}" data-a="lyrtrans" aria-label="${tt('Translate')}">${ic('translate')} ${tt('Translate')}</button><button class="btn xs press" data-a="lyrmenu" aria-label="${tt('Lyrics menu')}">${ic('more')}</button></div></div>
 ${seekHtml(true)}<div class="tr plain"><button class="ib flat lg press" data-a="prev" aria-label="${t('previous')}">${ic('prev')}</button><button class="ib flat xl press" id="pp" data-a="toggle" aria-label="${d.paused ? t('play') : tt('Pause')}">${ppIcon()}</button><button class="ib flat lg press" data-a="next" aria-label="${t('next')}">${ic('next')}</button></div>
 <div class="vrow"><button class="ib flat press" data-a="mute" aria-label="${S.set.muted ? tt('Unmute') : tt('Mute')}" aria-pressed="${!!S.set.muted}">${ic('volOff')}</button><input type="range" min="0" max="1" step=".01" value="${vol}" data-set="vol" aria-label="${t('volume')}" style="--p:${vol * 100}%"><button class="ib flat press" data-a="volmax" aria-label="${tt('Maximum volume')}">${ic('volMax')}</button></div>
 <div class="lyfoot"><button class="ib glass on press" data-a="ptab" data-v="song" aria-label="${tt('Hide lyrics')}" aria-pressed="true">${ic('lyrics')}</button><button class="ib flat press" data-a="ptab" data-v="queue" aria-label="${t('queue')}">${ic('queue')}</button></div>`;
@@ -646,7 +649,7 @@ ${seekHtml(true)}<div class="tr plain"><button class="ib flat lg press" data-a="
 <div class="pmeta"><div class="mq grow"><h2><span>${esc(tr.title)}</span></h2><p><button class="alink" data-a="artist" data-id="${tr.id}">${esc(tr.artist)}</button></p></div><div class="pacts">${pDlBtn(tr)}<button class="sq press" data-a="share" data-id="${tr.id}" aria-label="${tt('Share')}">${ic('share')}</button>${favBtn('sq')}<button class="sq press" data-a="songsheet" data-id="${tr.id}" aria-label="${t('more')}">${ic('more')}</button></div></div>
 ${seekHtml(false)}
 <div class="tr"><button class="sq press ${S.shuffle ? 'on' : ''}" data-a="shuffle" aria-label="${t('shuffle')}" aria-pressed="${S.shuffle}">${ic('shuffle')}</button><button class="sq press" data-a="prev" aria-label="${t('previous')}">${ic('prev')}</button><button class="bigpp press" id="pp" data-a="toggle" aria-label="${d.paused ? t('play') : tt('Pause')}">${ppIcon()}</button><button class="sq press" data-a="next" aria-label="${t('next')}">${ic('next')}</button><button class="sq press ${S.repeat !== 'off' ? 'on' : ''}" data-a="repeat" aria-label="${t('repeat')}: ${S.repeat}" aria-pressed="${S.repeat !== 'off'}">${ic(S.repeat === 'one' ? 'repeat1' : 'repeat')}</button></div>
-<div class="psrc mut">${srcTag(tr)}${esc(tr.source === 'archive' ? 'Internet Archive' + (tr.license ? ' · CC' : '') : tr.source === 'audius' ? 'Audius' : tr.source === 'local' ? tt('On this device') : '')}${isDl(canon(tr)) ? ' · ' + tt('Offline') : ''}</div><div class="pbottom"><button class="pillb press" data-a="ptab" data-v="queue">${ic('queue')} ${t('queue')}</button><button class="sq press ${S.sleep ? 'on' : ''}" data-a="sleepmenu" aria-label="${t('sleepTimer')}${S.sleep ? ': ' + tt('Active') : ''}">${ic('moon')}</button><button class="pillb press" data-a="ptab" data-v="lyrics">${ic('lyrics')} ${t('lyrics')}</button></div>`;
+<div class="psrc mut">${srcTag(tr)}${esc(tr.source === 'archive' ? 'Internet Archive' + (tr.license ? ' · CC' : '') : tr.source === 'audius' ? 'Audius' : tr.source === 'local' ? tt('On this device') : '')}${isDl(canon(tr)) ? ' · ' + tt('Offline') : ''}</div>${nerdHtml(tr)}<div class="pbottom"><button class="pillb press" data-a="ptab" data-v="queue">${ic('queue')} ${t('queue')}</button><button class="sq press ${S.sleep ? 'on' : ''}" data-a="sleepmenu" aria-label="${t('sleepTimer')}${S.sleep ? ': ' + tt('Active') : ''}">${ic('moon')}</button>${karaokeBtn('sq')}<button class="pillb press" data-a="ptab" data-v="lyrics">${ic('lyrics')} ${t('lyrics')}</button></div>`;
   }
   p.innerHTML = `<div class="pbg ${lyr ? 'lyrbg' : ''}" ${S.set.artBg && cu ? `style="background-image:url('${cu}')"` : ''}></div><div class="pin">${h}</div>`;
   p.classList.toggle('lyrmode', lyr); p.classList.toggle('lyrfs', S.lyrFs && lyr); p.hidden = false;
@@ -693,7 +696,7 @@ function songSheetHtml(x) { const isCur = cur()?.id === x.id; const pinned = (S.
 ${isCur ? `<div class="volcard glass"><div class="row sp"><span class="row nowrap"><span class="sqi acc">${ic('volume')}</span><b>${t('volume')}</b></span><b class="acc-t" id="volpct">${Math.round(vol * 100)}%</b></div><input type="range" class="thick" min="0" max="1" step=".01" value="${vol}" data-set="vol" aria-label="${t('volume')}" style="--p:${vol * 100}%"></div>` : ''}
 ${isDl(canon(x)) ? `<button class="dlbig done press" data-a="sact" data-v="undl" data-id="${x.id}">${ic('check')}<span><b>${tt('Downloaded')}</b><small>${tt('Plays offline · tap to remove')}</small></span></button>` : canDl(x) ? `<button class="dlbig press" data-a="sact" data-v="dl" data-id="${x.id}">${ic('download')}<span><b>${S.dlProg[x.id] != null ? S.dlProg[x.id] + '%' : tt('Download')}</b><small>${x.source === 'archive' ? tt('Creative Commons MP3 from Internet Archive, for offline listening') : tt('The artist allows downloads of this song on Audius')}</small></span></button>` : x.source !== 'local' ? `<div class="dlbig off" role="note">${ic('offline')}<span><b>${isRetired(x) ? tt('This source is no longer supported') : tt('Not downloadable from this source')}</b><small>${tt('LUMA TUNE only downloads what the provider allows. Other providers may have the same song.')}</small><button class="btn xs press" data-a="alts" data-id="${x.id}">${tt('Find a downloadable version')}</button></span></div>` : ''}
 <div class="ggrid">${isCur ? '' : g('next', 'plAdd', tt('Play next')) + g('queue', 'queue', tt('Add to queue'))}${g('radio', 'radio', tt('Start radio'))}${g('pl', 'plAdd', tt('Add to playlist')) + g('pin', pinned ? 'pinFill' : 'pin', pinned ? tt('Unpin from speed dial') : tt('Pin to speed dial'), pinned) + (x.source === 'local' ? g('link', 'link', tt('Copy link')) : '')}${isOnline(x) || isRetired(x) ? g('alts', 'search', tt('Other versions')) : ''}${x.link && !isRetired(x) ? g('open', 'link', x.source === 'archive' ? tt('Open on Internet Archive') : tt('Open on Audius')) : ''}${g('share', 'share', tt('Share'))}${isCur ? g('aod', 'aod', tt('AOD Mode'), !!S.aod) : ''}${g('mood', 'mood', tt('Set mood')) + g('lyr', 'lyrics', t('lyrics'))}</div>
-<h3 class="grp acc-t">${tt('Go to')}</h3><div class="lgroup">${[['artist', 'artist', tt('View artist')], ['album', 'album', tt('View album')], ['info', 'info', tt('Details')]].map(([v, i, n]) => `<button class="lrow press" data-a="sact" data-v="${v}" data-id="${x.id}"><span class="isq">${ic(i)}</span><span class="lt"><b>${n}</b></span>${ic('chev', 'chev')}</button>`).join('')}${S.tracks.some(y => y.id === x.id) ? `<button class="lrow press danger" data-a="sact" data-v="del" data-id="${x.id}"><span class="isq">${ic('trash')}</span><span class="lt"><b>${x.source === 'local' ? tt('Remove from this device') : tt('Remove from library')}</b></span></button>` : ''}</div>`; }
+${soundGroup(x, isCur)}<h3 class="grp acc-t">${tt('Go to')}</h3><div class="lgroup">${[['artist', 'artist', tt('View artist')], ['album', 'album', tt('View album')], ['info', 'info', tt('Details')]].map(([v, i, n]) => `<button class="lrow press" data-a="sact" data-v="${v}" data-id="${x.id}"><span class="isq">${ic(i)}</span><span class="lt"><b>${n}</b></span>${ic('chev', 'chev')}</button>`).join('')}${S.tracks.some(y => y.id === x.id) ? `<button class="lrow press danger" data-a="sact" data-v="del" data-id="${x.id}"><span class="isq">${ic('trash')}</span><span class="lt"><b>${x.source === 'local' ? tt('Remove from this device') : tt('Remove from library')}</b></span></button>` : ''}</div>`; }
 const openSongSheet = x => { S.sheetId = x.id; openSheet(songSheetHtml(x), 'ssheet', x.title); };
 const deepLink = x => location.href.split('#')[0] + '#song=' + encodeURIComponent(x.id);
 async function copyText(s) { try { await navigator.clipboard.writeText(s); return true; } catch { const ta = document.createElement('textarea'); ta.value = s; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { } ta.remove(); S.lastCopied = s; return ok; } }
@@ -1518,9 +1521,281 @@ const nativeHttp = () => { const C = window.Capacitor; const Hh = C?.isNativePla
 function playbackLock() { const N = LN(); if (!N) return; const on = !eng.deck.paused && !!cur() && isOnline(cur()) && !isDl(canon(cur())); if (on === playbackLock.on) return; playbackLock.on = on; N.setPlaybackLock?.({ on })?.catch?.(() => { }); }
 eng.addEventListener('state', playbackLock);
 
+/* ====================== v4.7.0: Liquid Glass · streaming-app style player · vocal / instrumental · word-by-word lyrics + translation ====================== */
+// Audio + album art only: no video anywhere and no video platforms. Sources stay the legal Luma Music Hub (Audius, Internet Archive CC,
+// MusicBrainz / Cover Art Archive) plus songs on this device.
+const hashStr = s => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
+const LYX = new Map(); // song id -> { sig, tl: {lang, by, src, same, lines}, rm: {by, lines}, busy }
+const lyrLang = () => S.set.lyr.transLang || (getLang() === 'fil' || /^(fil|tl)|-PH$/i.test(navigator.language || '') ? 'fil' : 'en'); // default: Filipino for Filipino users, else English
+const langName = c => (LY.TRANSLATE_LANGS.find(x => x[0] === c) || [c, c])[1];
+const lyrTexts = tr => lyricsOf(tr).lines.map(l => l.text || '');
+function lyrExtra(tr, i) { const x = LYX.get(tr.id); if (!x) return ''; const L = S.set.lyr; const rm = L.roman !== false && x.rm?.lines?.[i]; const tl = L.trans && !x.tl?.same && x.tl?.lines?.[i];
+  return (rm ? `<small class="lrm">${esc(rm)}</small>` : '') + (tl ? `<small class="ltl">${esc(tl)}</small>` : ''); }
+function lyrXNote(tr) { const x = LYX.get(tr.id), L = S.set.lyr; let s = '';
+  if (x?.busy) s = ' · ' + tt('Translating…'); else if (L.trans && x?.tl) s = ' · ' + (x.tl.same ? tt('Already in {l}', { l: langName(x.tl.lang) }) : tt('Translation') + ': ' + esc(x.tl.by) + ' → ' + esc(langName(x.tl.lang)));
+  return `<span id="lyrxnote">${s}</span>`; }
+function refreshLyrX(tr) { if (cur()?.id !== tr.id || $('#player').hidden || S.ptab !== 'lyrics') return;
+  $$('#lyr p[data-i]').forEach(p => { p.querySelectorAll('.lrm,.ltl').forEach(e => e.remove()); p.insertAdjacentHTML('beforeend', lyrExtra(tr, +p.dataset.i)); });
+  const n = $('#lyrxnote'); if (n) n.outerHTML = lyrXNote(tr); }
+// Translation + romanization for the song's lyric lines; cached per song, per lyrics version and per language.
+async function loadLyrX(tr, force = false) {
+  if (!tr?.lyrics) return; const L = S.set.lyr; if (!L.trans && L.roman === false) return; const lines = lyrTexts(tr); if (!lines.length) return;
+  const h = hashStr(lines.join('\n')); const x = LYX.get(tr.id) || {}; if (x.sig !== h) { x.tl = null; x.rm = null; x.sig = h; } LYX.set(tr.id, x); if (x.loading && !force) return; x.loading = true;
+  const lang = lyrLang(), net = netOk(); const jobs = [];
+  if (L.trans && (force || !x.tl || x.tl.lang !== lang)) jobs.push((async () => {
+    const ck = `lyrtl:${tr.key}:${lang}:${h}`; let v = force ? null : await store.cacheGet(ck).catch(() => null);
+    if (!v && net && (L.autoTrans !== false || force)) { x.busy = true; refreshLyrX(tr);
+      try { const r = await LY.translateLyrics(lines, lang, { ai: S.set.ai, prefer: L.transBy || 'free' }); const same = LY.sameLang(r.src, lang);
+        v = { lang, by: r.by, src: r.src, same, lines: same ? [] : r.lines.map((t, i) => LY.lnorm(t) === LY.lnorm(lines[i]) ? '' : t), t: Date.now(), size: 4096 }; store.cachePut(ck, v).catch(() => { }); }
+      catch (e) { log('translate failed', e.message); if (force) toast(tt('Translation failed — check your connection')); } finally { x.busy = false; } }
+    if (v) x.tl = v; })());
+  if (L.roman !== false && LY.needsRoman(lines) && (force || !x.rm)) jobs.push((async () => {
+    const ck = `lyrrm:${tr.key}:${h}`; let v = force ? null : await store.cacheGet(ck).catch(() => null);
+    if (!v) { const r = net ? await LY.romanizeLyrics(lines) : { lines: lines.map(LY.romanizeLocal), by: 'LUMA' }; v = { ...r, t: Date.now(), size: 2048 }; if (net) store.cachePut(ck, v).catch(() => { }); }
+    x.rm = v; })());
+  try { await Promise.all(jobs); } finally { x.loading = false; } refreshLyrX(tr);
+}
+/* ---- lyrics search across providers ---- */
+const LST = { searching: 'searching…', found: 'found', none: 'no match', skipped: 'app only', error: 'unavailable', off: 'off' };
+function lyrSearchingHtml(tr) { const l = S.lyrProg?.id === tr.id ? S.lyrProg.list : [];
+  return `<div class="lsearch" id="lsearch"><span class="lspin" aria-hidden="true"></span><p>${tt('Searching lyrics providers…')}</p><ul>${l.map(([n, st]) => `<li class="${st}"><b>${esc(n)}</b> <small>${tt(LST[st] || st)}</small></li>`).join('')}</ul></div>`; }
+const refreshLyrSearching = tr => { const el = $('#lsearch'); if (el && cur()?.id === tr.id) el.outerHTML = lyrSearchingHtml(tr); const s = $('#lyrsr .lsearch'); if (s) s.outerHTML = lyrSearchingHtml(tr); };
+const lyricsSearch = (tr, onProgress) => LY.lyricsCandidates(tr, { f: fetch, get: nativeGet(), enabled: S.set.lyr.src || {}, onProgress });
+async function applyLyricsCandidate(tr, c) {
+  const t0 = canon(tr); await setLyrics(t0, c.text, c.source); if (tr !== t0) Object.assign(tr, { lyrics: t0.lyrics, lyrTs: t0.lyrTs, lyrSrc: t0.lyrSrc });
+  const ls = lyricsOf(t0); const h = hashStr(ls.lines.map(l => l.text || '').join('\n'));
+  if (c.trans) { const tl = LY.alignByTime(ls.lines, c.trans); if (tl.some(Boolean)) await store.cachePut(`lyrtl:${tr.key}:zh-CN:${h}`, { lang: 'zh-CN', by: 'NetEase', src: '', same: false, lines: tl, t: Date.now(), size: 4096 }).catch(() => { }); }
+  if (c.rom) { const rm = LY.alignByTime(ls.lines, c.rom); if (rm.some(Boolean)) await store.cachePut(`lyrrm:${tr.key}:${h}`, { by: 'NetEase', lines: rm, t: Date.now(), size: 2048 }).catch(() => { }); }
+  LYX.delete(tr.id);
+}
+findLyrics = async function (tr, manual = true) {
+  if (!tr) return; if (S.set.net.offlineOnly) return manual && toast(tt('Offline-only mode is on')); if (!S.online) return manual && toast(tt('Lyrics lookup needs an internet connection'));
+  const id = tr.id; S.lyrProg = { id, list: [] }; if (!tr.lyrics) { S.lyrBusy = id; refreshLyr(tr); } else if (manual) toast(tt('Searching lyrics providers…'));
+  const prog = (n, st) => { const l = S.lyrProg?.id === id ? S.lyrProg.list : null; if (!l) return; const i = l.findIndex(x => x[0] === n); if (i >= 0) l[i] = [n, st]; else l.push([n, st]); refreshLyrSearching(tr); };
+  try { const all = await lyricsSearch(tr, prog); S.lyrCands = { id, all }; const best = all[0];
+    if (!best) { S.lyrTried.add(tr.key); if (manual) toast(tt('No lyrics found for this song')); }
+    else { await applyLyricsCandidate(tr, best); if (manual) toast(tt('Lyrics found on {s}', { s: best.source })); }
+    log('lyrics', tr.title, best ? `${best.source} ${best.words ? 'word' : best.synced ? 'line' : 'plain'} score ${best.score}` : 'none', S.lyrProg.list.map(x => x.join(':')).join(' ')); }
+  catch (e) { log('lyrics failed', e.message); if (manual) toast(tt('Lyrics lookup failed — check your connection')); else S.lyrTried.delete(tr.key); }
+  finally { if (S.lyrBusy === id) S.lyrBusy = null; refreshLyr(tr); }
+};
+autoLyrics = async function (tr) {
+  if (!tr || tr.lyrics || S.set.lyr.auto === false || !S.set.lyr.lookup || S.set.net.offlineOnly || !S.online || !flag('lyrics_lookup') || S.lyrTried.has(tr.key)) return;
+  S.lyrTried.add(tr.key); return findLyrics(tr, false);
+};
+function lyrMenuHtml() { const tr = cur(), L = S.set.lyr, o = +tr?.lyrOff || 0;
+  const row = (a, icon, label, hint = '') => `<button class="lrow press" data-a="${a}"><span class="isq">${ic(icon)}</span><span class="lt"><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</span>${ic('chev', 'chev')}</button>`;
+  return `<small class="kicker">${t('lyrics')}</small><h2>${esc(tr?.title || '')}</h2><p class="mut sm">${esc(tr?.artist || '')}${tr?.lyrSrc ? ' · ' + tt('Source') + ': ' + esc(tr.lyrSrc) : ''}</p>
+<div class="lgroup">${row('editlyrics', 'edit', t('edit'), tt('Fix words or timing by hand'))}${row('lyrrefetch', 'refresh', tt('Refetch'), tt('Search all lyrics providers again'))}${row('lyrtrans', 'translate', tt('Translate'), langName(lyrLang()))}${row('lyrsync', 'sync', tt('Lyrics sync'), (o > 0 ? '+' : '') + o.toFixed(1) + ' s')}${row('lyrsearch', 'search', t('search'), tt('Pick another lyrics result'))}</div>
+<div class="ogroup">${otog('translate', 'lyr.trans', !!L.trans, tt('Show translation'))}${otog('text', 'lyr.roman', L.roman !== false, tt('Show romanization'), tt('Korean, Japanese and Chinese lyrics'))}</div>
+<h3 class="grp">${tt('Player controls')}</h3><div class="chips">${[['hide', tt('Hide')], ['auto', tt('Auto')], ['show', tt('Show')]].map(([v, n]) => chip(v, n, (L.ctl || 'auto') === v, 'lyrctl')).join('')}</div>
+<div class="lgroup">${row('importlrc', 'import', t('importLrc'))}${row('exportlrc', 'download', t('exportLrc'))}${row('lyrfs', 'lyrics', S.lyrFs ? t('exitFullscreen') : t('fullscreen'))}${row('lyropts', 'text', tt('Lyrics display'))}</div>`; }
+function lyrSyncHtml() { const o = +cur()?.lyrOff || 0;
+  return `<small class="kicker">${t('lyrics')}</small><h2>${tt('Lyrics sync')}</h2><p class="mut sm">${tt('Positive shows lines earlier. Saved for this song.')}</p><div class="sdial" style="--deg:${Math.min(360, Math.abs(o) / 5 * 360)}deg"><div><b>${o > 0 ? '+' : ''}${o.toFixed(1)}</b><small>s</small></div></div>
+<div class="chips">${[-1, -.5, -.1, .1, .5, 1].map(d => `<button class="chip press" data-a="lyroff" data-v="${d}">${d > 0 ? '+' : ''}${d} s</button>`).join('')}</div><div class="row two"><button class="btn press" data-a="lyroff" data-v="reset">${tt('Reset')}</button><button class="btn pri press" data-a="closesheet">${tt('Done')}</button></div>`; }
+const lyrCandRow = (c, i) => { const first = (c.text.split('\n').map(l => l.replace(/\[[^\]]*\]|<[^>]*>/g, '').trim()).find(Boolean) || '').slice(0, 80);
+  return `<button class="t press" data-a="lyrpick" data-i="${i}"><div class="art">${ic(c.words ? 'karaoke' : 'lyrics')}</div><div><b>${esc(c.title)}</b><small>${esc(c.artist || '—')}${c.duration ? ' · ' + fmt(c.duration) : ''} · ${esc(c.source)} · ${c.words ? tt('Word-synced') : c.synced ? tt('Line-synced') : tt('Plain')}</small><small class="mut">${esc(first)}</small></div><span class="tag">${Math.round(c.score)}</span></button>`; };
+/* ---- karaoke: Original / Instrumental / Vocals only ---- */
+const VMODES = () => [['off', tt('Original')], ['instrumental', tt('Instrumental')], ['vocal', tt('Vocals only')]];
+const vmodeName = m => (VMODES().find(x => x[0] === m) || VMODES()[0])[1];
+function karaokeBtn(cls) { const m = S.set.vocal || 'off'; const label = m === 'off' ? tt('Karaoke') : vmodeName(m);
+  return `<button class="${cls} press karaoke ${m !== 'off' ? 'on' : ''}" data-a="karaoke" aria-label="${tt('Vocal / instrumental')}: ${esc(vmodeName(m))}" aria-pressed="${m !== 'off'}">${ic('karaoke')}${cls.includes('btn') ? ' ' + esc(label) : ''}</button>`; }
+function karaokeHtml() { const m = S.set.vocal || 'off', k = +S.set.vlevel || 0;
+  return `<small class="kicker">${tt('Sound')}</small><div class="row sp nowrap"><h2>${tt('Vocal / instrumental')}</h2><span class="sqi">${ic('karaoke')}</span></div>
+<div class="seg3" role="radiogroup" aria-label="${tt('Vocal / instrumental')}">${VMODES().map(([v, n]) => `<button class="press ${m === v ? 'on' : ''}" role="radio" aria-checked="${m === v}" data-a="vmode" data-v="${v}">${n}</button>`).join('')}</div>
+${m !== 'off' ? `<label class="srow col"><span><b>${m === 'instrumental' ? tt('Vocal level') : tt('Backing level')}</b> <output id="vlv">${Math.round(k * 100)}%</output></span><input type="range" min="0" max="1" step=".01" value="${k}" data-vlevel="1" aria-label="${m === 'instrumental' ? tt('Vocal level') : tt('Backing level')}" style="--p:${k * 100}%"></label>` : ''}
+<p class="mut sm">${tt('Real-time vocal removal and isolation on this device. Keeps working with the screen off. It is an approximation: songs with the voice in the centre of the mix work best, and some vocals may remain.')}</p>
+${S.vTaint ? `<p class="onote">${ic('info')} ${tt('This source blocks audio processing, so the karaoke effect cannot be applied to it.')}</p>` : ''}<p class="mut sm">${tt('AI stem separation is not included: the open models are too large to run well on phones.')}</p>`; }
+/* ---- equalizer + tempo/pitch ---- */
+const eqPresetName = () => Object.entries(EQ_PRESETS).find(([, a]) => a.every((g, i) => g === S.set.eq[i]))?.[0] || tt('Custom');
+function eqHtml() { const s = S.set, curP = eqPresetName();
+  return `<small class="kicker">${tt('Sound')}</small><div class="row sp nowrap"><h2>${tt('Equalizer')}</h2><span class="sqi">${ic('eq')}</span></div><div class="chips">${Object.keys(EQ_PRESETS).map(n => chip(n, tt(n), curP === n, 'eqpick')).join('')}</div>
+<div class="eqv" role="group" aria-label="${tt('Equalizer')}">${EQ_FREQS.map((f, i) => `<label><output>${s.eq[i] > 0 ? '+' : ''}${s.eq[i]}</output><span class="vsl"><input type="range" min="-12" max="12" step="1" value="${s.eq[i]}" data-eq="${i}" aria-label="${f < 1000 ? f + ' Hz' : f / 1000 + ' kHz'}"></span><small>${f < 1000 ? f : f / 1000 + 'k'}</small></label>`).join('')}</div>
+<div class="row two"><button class="btn press" data-a="eqreset">${tt('Reset')}</button><button class="btn pri press" data-a="closesheet">${tt('Done')}</button></div>`; }
+function tempoHtml() { const s = S.set, ps = eng.pitchSupported && flag('pitch_shift');
+  return `<h2 class="mh">${tt('Tempo and pitch')}</h2><div class="tpbox"><b>${tt('Tempo')} <output id="tpv">×${(+s.speed).toFixed(2)}</output></b><div class="chips">${[.75, 1, 1.25, 1.5].map(v => chip(v, '×' + v.toFixed(2), Math.abs(s.speed - v) < .001, 'temposet')).join('')}</div><input type="range" min=".5" max="2" step=".05" value="${s.speed}" data-tempo="speed" aria-label="${tt('Tempo')}"></div>
+<div class="tpbox"><b>${tt('Pitch')} <output id="ppv">${s.pitch > 0 ? '+' : ''}${s.pitch} ${tt('semitones')}</output></b>${ps ? `<div class="chips">${[-12, -7, -5, 0, 5].map(v => chip(v, (v > 0 ? '+' : '') + v, +s.pitch === v, 'pitchset')).join('')}</div><input type="range" min="-12" max="12" step=".5" value="${s.pitch}" data-tempo="pitch" aria-label="${tt('Pitch')}">` : `<p class="mut sm">${tt('Pitch shifting is not supported in this browser')}</p>`}</div>
+<label class="srow"><span><b>${tt('Keep pitch when changing tempo')}</b></span><input class="sw" type="checkbox" data-tog="keepPitch" ${s.keepPitch ? 'checked' : ''}></label><div class="row two"><button class="btn press" data-a="tempreset">${tt('Reset')}</button><button class="btn pri press" data-a="closemodal">OK</button></div>`; }
+const refreshTempo = () => { const b = $('#modal .box'); if (b && $('#tpv')) b.innerHTML = tempoHtml(); };
+/* ---- details sheet: Information / Details / Numbers ---- */
+async function detailsSheet(x) { S.detTab = S.detTab || 'info'; S.detX = x; openSheet(detailsHtml(x), 'ssheet detsheet', tt('Details'));
+  const c = canon(x); if (c.source === 'local' && c.blob && !c.ainfo) { try { c.ainfo = audioInfo(new Uint8Array(await c.blob.slice(0, 262144).arrayBuffer())); if (S.sheet?.includes('detsheet')) $('#sheet .sbody').innerHTML = detailsHtml(x); } catch { } } }
+function detailsHtml(x0) { const x = canon(x0), tab = S.detTab || 'info', ai = x.ainfo || {}, c = counts().get(x.key); const isCur = cur()?.id === x.id;
+  const cp = (label, val) => `<div class="drow"><span><small>${label}</small><b>${esc(val || '—')}</b></span>${val ? `<button class="ib flat press" data-a="copyval" data-v="${esc(val)}" aria-label="${tt('Copy')} ${label}">${ic('copy')}</button>` : ''}</div>`;
+  const kv = (label, val) => `<div class="drow"><span><small>${label}</small><b>${val ?? '—'}</b></span></div>`;
+  const kb = ai.bitrate || (/(\d+)Kbps/i.exec(x.quality || '')?.[1]) || (x.source === 'local' && x.size && x.duration ? Math.round(x.size * 8 / x.duration / 1000) : null);
+  const codec = ai.codec || (x.format || x.mime || '').replace(/^audio\//, '').toUpperCase() || (isOnline(x) ? 'MP3' : '—');
+  const hist = S.history.filter(h => h.key === x.key); const secs = hist.reduce((a, h) => a + (h.p || 0), 0);
+  const desc = x.desc || [x.genre && tt('Genre') + ': ' + x.genre, x.mood && tt('Mood') + ': ' + x.mood, x.year && tt('Year') + ': ' + x.year, x.license && tt('Licence') + ': ' + x.license, x.source === 'audius' ? tt('Streamed from Audius, a free platform for independent artists.') : x.source === 'archive' ? tt('Creative Commons recording from the Internet Archive.') : x.source === 'local' ? tt('Audio file stored on this device.') : ''].filter(Boolean).join(' · ');
+  const body = tab === 'info' ? `${cp(tt('Song title'), x.title)}${cp(tt('Artists'), x.artist)}${cp(tt('Album'), x.album && !/^(Audius|Unknown album)$/.test(x.album) ? x.album : '')}${cp(tt('Media ID'), x.key)}${x.link ? cp(tt('Link'), x.link) : ''}<div class="drow col"><small>${tt('Description')}</small><p class="desc clamp" id="ddesc">${esc(desc || '—')}</p>${desc.length > 120 ? `<button class="link" data-a="descmore">${tt('Show more')}</button>` : ''}</div>`
+    : tab === 'details' ? `${kv(tt('Codec'), esc(codec) + (ai.vbr ? ' (VBR)' : ''))}${kv(tt('Bitrate'), kb ? (ai.bitrate ? '' : '≈ ') + kb + ' kbps' : '—')}${kv(tt('Sample rate'), ai.sampleRate ? ai.sampleRate + ' Hz' : '—')}${kv(tt('Channels'), ai.channels ? (ai.channels === 1 ? tt('Mono') : ai.channels === 2 ? tt('Stereo') : ai.channels) : '—')}${ai.bits ? kv(tt('Bit depth'), ai.bits + '-bit') : ''}${kv(tt('Output'), eng.ctx ? eng.ctx.sampleRate + ' Hz · ' + Math.round(((eng.ctx.baseLatency || 0) + (eng.ctx.outputLatency || 0)) * 1000) + ' ms' : '—')}${kv(tt('Source'), esc(x.source === 'archive' ? 'Internet Archive' + (x.quality ? ' · ' + x.quality : '') : x.source === 'audius' ? 'Audius' : x.source === 'local' ? tt('On this device') : x.source || '—'))}${kv(tt('Size'), x.size ? (x.size / 1048576).toFixed(2) + ' MB' : '—')}${x.name ? kv(tt('File name'), esc(x.name)) : ''}${isCur ? kv(tt('Sound'), esc(vmodeName(S.set.vocal || 'off') + ' · ' + eqPresetName() + ' · ×' + (+S.set.speed).toFixed(2))) : ''}`
+    : `${kv(tt('Play count'), c?.n || 0)}${kv(tt('Listening time'), fmtLong(secs))}${kv(tt('Skips'), hist.filter(h => h.skip).length)}${kv(tt('First played'), hist[0] ? new Date(hist[0].t).toLocaleString() : '—')}${kv(tt('Last played'), c?.last ? new Date(c.last).toLocaleString() : '—')}${kv(tt('Date added'), x.added ? new Date(x.added).toLocaleDateString() : '—')}${kv(tt('Duration'), fmt(x.duration))}${kv(tt('Tempo / energy'), x.an ? `${x.an.bpm || '—'} BPM · ${Math.round(x.an.energy * 100)}%` : tt('Not analysed yet'))}`;
+  return `<div class="npcard glass">${art(x, 'scallop', true)}<div class="grow mq"><b><span>${esc(x.title)}</span></b><span class="sa">${esc(x.artist)}</span></div></div><div class="chips">${[['info', tt('Information')], ['details', tt('Details')], ['numbers', tt('Numbers')]].map(([v, n]) => chip(v, n, tab === v, 'dettab')).join('')}</div><div class="dlist glass">${body}</div>`; }
+/* ---- refetch artwork ---- */
+async function refetchArt(x) { const c = canon(x); toast(tt('Refreshing artwork…'));
+  [c, x].forEach(o => { delete o.color; }); for (const k of [...sqCache.keys()]) if (k.startsWith(x.id + ':')) sqCache.delete(k); [turls, urls].forEach(m => { if (m.has(x.id)) { URL.revokeObjectURL(m.get(x.id)); m.delete(x.id); } });
+  try {
+    if (c.source === 'local' && c.blob) { const tags = parseID3(new Uint8Array(await c.blob.slice(0, 8e6).arrayBuffer())); if (tags.cover) { c.cover = new Blob([tags.cover.data], { type: tags.cover.mime }); delete c.thumb; } }
+    else if (mbOn() && netOk() && (!c.artwork || c.source === 'archive')) { const r = await HUB.mbAlbums(`${OL.bareTitle(c.title)} ${c.artist}`, fetch, 5).catch(() => []); const a = r.find(al => HUB.artistSim ? HUB.artistSim(al.by, c.artist) > .5 : true) || null; if (a?.art) { c.artwork = a.art; delete c.artData; } }
+    if (S.tracks.includes(c)) await store.putTrack(c); if (x !== c) Object.assign(x, { artwork: c.artwork, cover: c.cover });
+    if (c.source === 'local') analyzeTrack(c, true);
+  } catch (e) { log('refetch art', e.message); }
+  await updateDynColor(); syncMini(); if (!$('#player').hidden) renderPlayer(); media(); toast(tt('Artwork refreshed'));
+}
+function soundGroup(x, isCur) { const r = (v, i, n, hint = '') => `<button class="lrow press" data-a="sact" data-v="${v}" data-id="${x.id}"><span class="isq">${ic(i)}</span><span class="lt"><b>${n}</b>${hint ? `<small>${esc(hint)}</small>` : ''}</span>${ic('chev', 'chev')}</button>`;
+  return `<h3 class="grp acc-t">${tt('Sound')}</h3><div class="lgroup">${isCur ? r('eq', 'eq', tt('Equalizer'), eqPresetName()) + r('tempo', 'tempo', tt('Tempo and pitch'), '×' + (+S.set.speed).toFixed(2) + ' · ' + (S.set.pitch > 0 ? '+' : '') + S.set.pitch + ' st') + r('karaoke', 'karaoke', tt('Vocal / instrumental'), vmodeName(S.set.vocal || 'off')) : ''}${r('refetchart', 'img', tt('Refetch artwork'))}</div>`; }
+/* ---- nerd stats ---- */
+function nerdText(tr) { const d = eng.deck, c = eng.ctx; let ahead = 0; try { for (let i = 0; i < d.buffered.length; i++) if (d.buffered.start(i) <= d.currentTime && d.buffered.end(i) >= d.currentTime) ahead = d.buffered.end(i) - d.currentTime; } catch { }
+  const host = (() => { try { return new URL(d.currentSrc).host || 'blob'; } catch { return '—'; } })(); const ai = canon(tr || {}).ainfo || {};
+  return [`${esc(ai.codec || (isOnline(tr) ? 'MP3' : '—'))}${ai.bitrate ? ' ' + ai.bitrate + 'k' : ''}${ai.sampleRate ? ' · ' + ai.sampleRate + ' Hz' : ''}`, `ctx ${c ? c.state + ' ' + c.sampleRate + ' Hz · ' + Math.round(((c.baseLatency || 0) + (c.outputLatency || 0)) * 1000) + ' ms' : '—'}`, `buffer ${ahead.toFixed(1)} s · ready ${d.readyState} · net ${d.networkState}`, `fx ${S.set.vocal || 'off'}${S.set.vocal !== 'off' ? ' ' + Math.round((S.set.vlevel || 0) * 100) + '%' : ''} · pitch ${S.set.pitch} · ×${(+S.set.speed).toFixed(2)}`, `src ${esc(host)}`].map(l => `<div>${l}</div>`).join(''); }
+function nerdHtml(tr) { return S.set.look?.nerd ? `<div class="nerd glass" id="nerd" aria-hidden="true">${nerdText(tr)}</div>` : ''; }
+setInterval(() => { const n = $('#nerd'); if (n && !$('#player').hidden && !document.hidden) n.innerHTML = nerdText(cur()); }, 1000);
+/* ---- Home shelves (ArchiveTune / streaming-app style), built from listening history + the Hub ---- */
+function homeSlots47() { const out = []; const ta = topArtists(S.tracks, S.history, 1)[0];
+  if (S.history.length && S.tracks.length > 2) out.push(slot('h-mixed', tt('Mixed for you')));
+  if (forgottenFavorites(S.tracks, S.history).length) out.push(slot('h-forgot', tt('Forgotten favorites')));
+  if (ta && auOn() && !/^(unknown artist)$/i.test(ta.artist)) out.push(slot('h-sim', tt('Similar to {a}', { a: esc(ta.artist) })));
+  if (auOn() && (S.set.follows?.length || ta)) out.push(slot('h-new', tt('New releases')));
+  if (S.history.length >= 5 && S.tracks.length >= 6) out.push(slot('h-mix', tt('Top mixes')));
+  return out.join(''); }
+async function similarOnline(name) { const a = await OL.auArtist(name).catch(() => null); const rel = (a?.related || []).slice(0, 5);
+  const lists = await Promise.all(rel.map(r => OL.auUserTracks(r.id).then(l => l.slice(0, 5)).catch(() => []))); let out = mixLists(...lists);
+  if (out.length < 6) { const g = (a?.top || []).find(x => x.genre)?.genre; if (g) out = mixLists(out, await OL.auTrending(g).catch(() => [])); }
+  return out.filter(x => LY.lnorm(x.artist) !== LY.lnorm(name)).slice(0, 20); }
+async function newReleases() { const names = [...new Set([...(S.set.follows || []), ...topArtists(S.tracks, S.history, 4).map(x => x.artist)])].filter(n => n && !/^unknown artist$/i.test(n)).slice(0, 6);
+  const as = await Promise.all(names.map(n => cached('au:artist:' + n.toLowerCase(), 360, () => OL.auArtist(n)).catch(() => null))); const latest = as.filter(Boolean).flatMap(a => [a.latest, ...(a.top || []).slice(0, 1)]).filter(Boolean);
+  return mixLists(latest, await OL.auTrending('', { time: 'week', limit: 12 }).catch(() => [])).slice(0, 18); }
+function topMixes() { const tops = topTracks(S.tracks, S.history, 30), ta = topArtists(S.tracks, S.history, 3); const mixes = [];
+  for (const a of ta) { const seed = tops.find(x => x.artist === a.artist); if (!seed) continue; const l = [seed, ...similarTracks(seed, S.tracks, S.history, { n: 24, userMoods: S.set.moods })]; if (l.length >= 4) mixes.push({ name: tt('{a} Mix', { a: a.artist }), list: l }); }
+  const liked = S.tracks.filter(x => x.favorite && !x.unavailable); if (liked.length >= 4) mixes.push({ name: tt('Liked Mix'), list: [...liked].sort(() => Math.random() - .5).slice(0, 40) });
+  const deep = similarTracks(tops[0], S.tracks, S.history, { n: 30, filter: 'deep', userMoods: S.set.moods }); if (deep.length >= 4) mixes.push({ name: tt('Discover Mix'), list: deep });
+  return mixes.slice(0, 6); }
+function homeFill47(fill) {
+  fill('h-mixed', async () => { const l = quickPicks(S.tracks.filter(x => !x.broken && !x.unavailable), S.history, Date.now(), 16); return l.length ? shelf(l, 'hmixed') : null; });
+  fill('h-forgot', async () => { const l = forgottenFavorites(S.tracks, S.history).filter(x => !x.unavailable); return l.length ? shelf(l, 'forgot') : null; });
+  fill('h-sim', async () => { const ta = topArtists(S.tracks, S.history, 1)[0]; if (!ta) return null; const l = await cached('au:sim:' + ta.artist.toLowerCase(), 360, () => similarOnline(ta.artist)); return l.length ? shelf(l, 'hsim') : null; });
+  fill('h-new', async () => { const l = await cached('au:new:' + [...(S.set.follows || [])].join('|').toLowerCase().slice(0, 200), 120, newReleases); return l.length ? shelf(l, 'hnew') : null; });
+  fill('h-mix', async () => { const m = topMixes(); S.mixes = m; return m.length ? `<div class="shelf">${m.map((x, i) => `<button class="tile press mixtile" data-a="playmix" data-i="${i}" aria-label="${esc(x.name)}"><div class="art sq collage">${x.list.slice(0, 4).map(y => { const u = coverUrl(y); return `<i ${u ? `style="background-image:url('${u}')"` : ''}></i>`; }).join('')}</div><b>${esc(x.name)}</b><small>${tt('{n} songs', { n: x.list.length })}</small></button>`).join('')}</div>` : null; });
+}
+Object.assign(SRC, { hmixed: () => tt('Mixed for you'), hsim: () => tt('Similar artists'), hnew: () => tt('New releases') });
+/* ---- Stats period ---- */
+const _stats47 = P.stats; P.stats = () => { const per = S.statsPer || 'all'; const days = { w: 7, m: 30, q: 90, y: 365 }[per]; const all = S.history;
+  const chips = `<div class="chips">${[['w', tt('1 week')], ['m', tt('1 month')], ['q', tt('3 months')], ['y', tt('1 year')], ['all', tt('All time')]].map(([v, n]) => chip(v, n, per === v, 'statsper')).join('')}</div>`;
+  if (days) S.history = all.filter(h => Date.now() - h.t < days * 864e5); try { return chips + _stats47(); } finally { S.history = all; } };
+/* ---- Liquid Glass ---- */
+const refractOk = () => { try { return CSS.supports('backdrop-filter', 'url(#lg-refract)') && /Chrome\/\d+/.test(navigator.userAgent); } catch { return false; } };
+const _applyTheme47 = applyTheme;
+applyTheme = function () { _applyTheme47(); const r = document.documentElement, L = S.set.look || {}; const glassOn = !r.classList.contains('no-glass');
+  r.classList.add('lg'); r.classList.toggle('lg-refract', glassOn && L.refract !== false && refractOk() && presetOf(S.set.perf) !== 'battery' && !r.classList.contains('reduce-motion'));
+  r.classList.toggle('lg-tint', L.tint !== false); r.classList.toggle('hi-fps', !!L.hiFps);
+  const sec = !!L.noShots; if (sec !== applyTheme.sec) { applyTheme.sec = sec; LN()?.setSecure?.({ on: sec })?.catch?.(() => { }); } };
+/* ---- player: tint from artwork, lyrics controls auto-hide, karaoke + lyrics extras ---- */
+const _renderPlayer47 = renderPlayer;
+renderPlayer = function (force = false) { _renderPlayer47(force); const p = $('#player'), tr = cur(); if (!tr || p.hidden) return;
+  const lyr = S.ptab === 'lyrics', ctl = S.set.lyr.ctl || 'auto'; p.classList.toggle('ctl-hide', lyr && ctl === 'hide'); p.classList.toggle('ctl-auto', lyr && ctl === 'auto'); idleKick();
+  if (S.set.look?.tint !== false) colorOf(canon(tr)).then(c => { if (cur()?.id === tr.id) { p.style.setProperty('--art', c || 'var(--ac)'); document.documentElement.style.setProperty('--amb', c || 'transparent'); } }); else p.style.removeProperty('--art');
+  if (lyr && tr.lyrics) loadLyrX(tr); };
+let idleT = 0; function idleKick() { const p = $('#player'); p.classList.remove('idle'); clearTimeout(idleT); if (!p.classList.contains('ctl-auto')) return; idleT = setTimeout(() => { if (p.classList.contains('ctl-auto') && !eng.deck.paused) p.classList.add('idle'); }, 3500); }
+['pointerdown', 'pointermove', 'keydown', 'wheel'].forEach(ev => $('#player').addEventListener(ev, () => { if ($('#player').classList.contains('ctl-auto')) idleKick(); }, { passive: true }));
+/* ---- settings additions ---- */
+const _appear47 = SUB.appearance; SUB.appearance = () => { const s = S.set, L = s.look || {}, p = s.perf;
+  const tog = (a, icon, on, label, hint = '') => `<label class="orow">${oicon(icon)}<span class="ot"><b>${label}</b>${hint ? `<small>${hint}</small>` : ''}</span><input class="sw" type="checkbox" data-a47="${a}" ${on ? 'checked' : ''}></label>`;
+  return ogroup(tt('Liquid Glass'), otog('spark', 'look.refract', L.refract !== false, tt('Glass refraction'), refractOk() ? tt('Light bends at the edges of glass panels (turns off in Battery saver)') : tt('Not supported here, plain frosted glass is used')) + otog('palette', 'dynColor', !!s.dynColor, tt('Dynamic theme'), tt('Colours follow the album art of the song playing')) + otog('canvas', 'look.tint', L.tint !== false, tt('Album-art tinted background'), tt('The player and lyrics glow with the artwork colour'))
+    + tog('sysdark', 'moon', s.theme === 'system', tt('Dark theme: follow system')) + tog('pureblack', 'moon', s.theme === 'amoled', tt('Pure black'), tt('True black background for AMOLED screens')) + tog('noblur', 'eye', !p.glass, tt('Disable blur effects'), tt('Faster on older phones')) + tog('noanim', 'perf', !!p.reduceAnim, tt('Disable animations')) + otog('perf', 'look.hiFps', !!L.hiFps, tt('High refresh rate'), tt('Smoother lyrics and visualizer on 90/120 Hz screens (uses more battery)')))
+    + _appear47(); };
+const _priv47 = SUB.privacy; SUB.privacy = SUB.behavior = () => ogroup(tt('Behavior'), otog('mood', 'look.haptics', !!S.set.look?.haptics, tt('Vibration'), tt('A short vibration when you tap buttons')) + otog('shield', 'look.noShots', !!S.set.look?.noShots, tt('Disable screenshots'), LN() ? tt('Blocks screenshots and screen recording of LUMA TUNE') : tt('Android app only')) + otog('history', 'priv.keepSearches', S.set.priv.keepSearches, tt('Remember searches'), tt('Turn off to pause search history'))) + _priv47();
+const _integ47 = SUB.integration; SUB.integration = () => { const ai = S.set.ai;
+  return ogroup(tt('AI integration'), `<p class="onote">${ic('info')} ${tt('Optional. Used for AI lyric translation. Your API key is stored only on this device and is never synced or put in backups.')}</p>` + osel('spark', 'ai.provider', ai.provider, [['openrouter', 'OpenRouter'], ['openai', 'OpenAI'], ['groq', 'Groq'], ['custom', tt('Custom (OpenAI-compatible)')]], tt('Provider'))
+    + `<div class="aiform"><label class="fld"><span>${tt('Base URL')}</span><input type="url" id="ai-base" value="${esc(ai.base)}" placeholder="https://…/v1" spellcheck="false"></label><label class="fld"><span>${tt('API key')}</span><input type="password" id="ai-key" value="${esc(ai.key)}" autocomplete="off" spellcheck="false" placeholder="sk-…"></label><label class="fld"><span>${tt('Model')}</span><input type="text" id="ai-model" value="${esc(ai.model)}" spellcheck="false"></label><div class="row"><button class="btn sm pri press" data-a="aisave">${t('save')}</button><button class="btn sm press" data-a="aitest">${tt('Test')}</button>${ai.key ? `<button class="btn sm danger press" data-a="aiclear">${tt('Remove key')}</button>` : ''}</div><small class="mut" id="ai-msg"></small></div>`)
+    + _integ47(); };
+const _lyrSub47 = SUB.lyrics; SUB.lyrics = () => { const L = S.set.lyr, src = L.src || {}, nat = !!nativeGet(); const rest = _lyrSub47().split('<h3 class="ogh">'); rest.splice(1, 1); // drop the old LRCLIB-only "Providers" group
+  return ogroup(tt('Lyrics providers'), `<p class="onote">${ic('info')} ${tt('All enabled providers are searched together and the best match for the song (title, artist and length) wins. Word-by-word timing is preferred.')}</p>` + otog('lyrics', 'lyr.auto', L.auto !== false, tt('Load lyrics automatically'), tt('Searches lyrics providers when a song starts')) + otog('globe', 'lyr.lookup', !!L.lookup, tt('Online lyrics lookup'))
+    + otog('karaoke', 'lyr.src.bl', src.bl !== false, 'Better Lyrics', tt('Word-by-word') + (nat ? '' : ' · ' + tt('Android app only'))) + otog('karaoke', 'lyr.src.ne', src.ne !== false, 'NetEase Cloud Music', tt('Word-by-word, Chinese translation and romaji') + (nat ? '' : ' · ' + tt('Android app only'))) + otog('lyrics', 'lyr.src.lrclib', src.lrclib !== false, 'LRCLIB', tt('Line-synced, works everywhere')) + otog('text', 'lyr.embedded', !!L.embedded, tt('Embedded lyrics'), tt('Read lyrics stored inside imported files')))
+    + ogroup(tt('Translation'), otog('translate', 'lyr.trans', !!L.trans, tt('Show translation'), tt('A small translated line under each lyric line')) + otog('globe', 'lyr.autoTrans', L.autoTrans !== false, tt('Translate automatically'), tt('When the lyrics open; results are cached')) + osel('translate', 'lyr.transLang', lyrLang(), LY.TRANSLATE_LANGS, tt('Translate to')) + osel('spark', 'lyr.transBy', L.transBy || 'free', [['free', tt('Free translator')], ['ai', tt('AI translation')]], tt('Translator'), S.set.ai.key ? '' : tt('AI needs a key in Settings › Integration')) + otog('text', 'lyr.roman', L.roman !== false, tt('Romanization'), tt('Korean, Japanese and Chinese lyrics in Latin letters')))
+    + ogroup(tt('Lyrics screen'), osel('eye', 'lyr.ctl', L.ctl || 'auto', [['auto', tt('Auto')], ['show', tt('Show')], ['hide', tt('Hide')]], tt('Player controls'), tt('Auto hides them while you read')))
+    + rest.join('<h3 class="ogh">') + ogroup('', `<button class="orow press" data-a="cleartrans">${oicon('trash')}<span class="ot"><b>${tt('Clear translation cache')}</b></span></button>`); };
+const _player47 = SUB.player; SUB.player = SUB.playback = () => _player47()
+  + ogroup(tt('Vocal / instrumental'), `<button class="orow press" data-a="karaoke">${oicon('karaoke')}<span class="ot"><b>${tt('Karaoke mode')}</b><small>${esc(vmodeName(S.set.vocal || 'off'))}</small></span>${ic('chev', 'chev')}</button><button class="orow press" data-a="eqsheet">${oicon('eq')}<span class="ot"><b>${tt('Equalizer')}</b><small>${esc(eqPresetName())}</small></span>${ic('chev', 'chev')}</button><button class="orow press" data-a="tempo">${oicon('tempo')}<span class="ot"><b>${tt('Tempo and pitch')}</b></span>${ic('chev', 'chev')}</button>`)
+  + `<p class="onote">${ic('info')} ${tt('Audio offload: Android decides when to hand playback to the low-power audio chip. Effects such as karaoke, EQ and pitch run in LUMA TUNE, so they keep working in the background.')}</p>`;
+const _dev47 = SUB.developer; SUB.developer = () => ogroup(tt('Experimental'), otog('dev', 'look.nerd', !!S.set.look?.nerd, tt('Stats for nerds'), tt('Codec, buffer and audio engine details on the player'))) + _dev47();
+const _setOpt47 = setOpt;
+setOpt = function (path, v, live = false) {
+  if (path === 'ai.provider') { const pr = LY.AI_PRESETS[v] || {}; S.set.ai = { ...S.set.ai, provider: v, ...(v !== 'custom' ? { base: pr.base, model: pr.model } : {}) }; saveAll(); if (S.page === 'settings') { const sc = $('#main').scrollTop; render(); $('#main').scrollTop = sc; } return; }
+  _setOpt47(path, v, live);
+  if (path.startsWith('look.')) applyTheme(); if (path === 'look.hiFps' && v) _setOpt47('perf.vizFps', 60);
+  if ((path === 'look.tint' || path === 'look.nerd') && !$('#player').hidden) renderPlayer();
+  if (['lyr.trans', 'lyr.roman', 'lyr.transLang', 'lyr.transBy'].includes(path)) { LYX.clear(); if (!$('#player').hidden && S.ptab === 'lyrics') renderPlayer(); }
+  if (path.startsWith('lyr.src.')) S.lyrTried = new Set();
+};
+/* ---- actions ---- */
+Object.assign(A, {
+  karaoke: () => openSheet(karaokeHtml(), 'small ksheet', tt('Vocal / instrumental')),
+  vmode: v => { S.set.vocal = eng.setVocalMode(v, S.set.vlevel); saveAll(); const b = $('#sheet .sbody'); if (b && String(S.sheet).includes('ksheet')) b.innerHTML = karaokeHtml(); if (!$('#player').hidden) renderPlayer(); if (S.page === 'studio') render();
+    toast(v === 'off' ? tt('Original sound') : vmodeName(v)); announce(vmodeName(v)); },
+  eqsheet: () => openSheet(eqHtml(), 'eqsheet', tt('Equalizer')),
+  eqpick: v => { const arr = EQ_PRESETS[v]; if (!arr) return; S.set.eq = [...arr]; arr.forEach((g, i) => eng.setEq(i, g)); saveAll(); const b = $('#sheet .sbody'); if (b) b.innerHTML = eqHtml(); toast(tt('Equalizer: {n}', { n: tt(v) })); },
+  eqreset: () => A.eqpick('Flat'),
+  tempo: () => openModal(tempoHtml(), { label: tt('Tempo and pitch') }),
+  temposet: v => { setOpt('speed', +v); refreshTempo(); },
+  pitchset: async v => { S.set.pitch = +v; await eng.setPitch(+v, S.set.pitchLite); saveAll(); refreshTempo(); },
+  tempreset: async () => { setOpt('speed', 1); S.set.pitch = 0; await eng.setPitch(0); saveAll(); refreshTempo(); },
+  dettab: v => { S.detTab = v; const b = $('#sheet .sbody'); if (b && S.detX) b.innerHTML = detailsHtml(S.detX); },
+  descmore: (v, d) => { const p = $('#ddesc'); if (!p) return; const open = p.classList.toggle('clamp'); const b = document.querySelector('[data-a=descmore]'); if (b) b.textContent = open ? tt('Show more') : tt('Show less'); },
+  copyval: async v => { const ok = await copyText(v); toast(ok ? tt('Copied') : v); },
+  playmix: (v, d) => { const m = S.mixes?.[+d.i]; if (m) playList(m.list, 0, { source: m.name }); },
+  statsper: v => { S.statsPer = v; const sc = $('#main').scrollTop; render(); $('#main').scrollTop = sc; },
+  lyrmenu: () => { if (cur()) openSheet(lyrMenuHtml(), 'ssheet lyrmenu', tt('Lyrics menu')); },
+  lyrrefetch: () => { closeSheet(); const tr = cur(); if (tr) { LYX.delete(tr.id); findLyrics(tr, true); } },
+  lyrsync: () => openSheet(lyrSyncHtml(), 'small lyrsync', tt('Lyrics sync')),
+  lyroff: async v => { const tr = cur(); if (!tr) return; const c = canon(tr); const o = v === 'reset' ? 0 : clamp(Math.round(((+c.lyrOff || 0) + +v) * 10) / 10, -30, 30); await patchTrack(c, { lyrOff: o }); tr.lyrOff = o; saveAll(); const b = $('#sheet .sbody'); if (b) b.innerHTML = lyrSyncHtml(); syncLyrics(true); },
+  lyrctl: v => { S.set.lyr = { ...S.set.lyr, ctl: v }; saveAll(); const b = $('#sheet .sbody'); if (b && String(S.sheet).includes('lyrmenu')) b.innerHTML = lyrMenuHtml(); if (!$('#player').hidden) renderPlayer(); },
+  lyrsearch: async () => { const tr = cur(); if (!tr) return; if (S.set.net.offlineOnly || !S.online) return toast(tt('Lyrics lookup needs an internet connection'));
+    const show = () => { const box = $('#lyrsr'); if (!box) return; const all = S.lyrCands?.id === tr.id ? S.lyrCands.all : []; box.innerHTML = all.length ? `<div class="list">${all.map(lyrCandRow).join('')}</div>` : `<p class="mut">${tt('No lyrics found for this song.')}</p>`; };
+    openSheet(`<small class="kicker">${t('lyrics')}</small><h2>${tt('Search lyrics')}</h2><p class="mut sm">${esc(tr.title)} · ${esc(tr.artist)}</p><div id="lyrsr">${lyrSearchingHtml(tr)}</div>`, 'ssheet lyrsheet', tt('Search lyrics'));
+    if (S.lyrCands?.id === tr.id && S.lyrCands.all?.length) return show();
+    S.lyrProg = { id: tr.id, list: [] }; const prog = (n, st) => { const l = S.lyrProg.list; const i = l.findIndex(x => x[0] === n); if (i >= 0) l[i] = [n, st]; else l.push([n, st]); refreshLyrSearching(tr); };
+    try { S.lyrCands = { id: tr.id, all: await lyricsSearch(tr, prog) }; } catch { S.lyrCands = { id: tr.id, all: [] }; } show(); },
+  lyrpick: async (v, d) => { const tr = cur(), c = S.lyrCands?.all?.[+d.i]; if (!tr || !c || S.lyrCands.id !== tr.id) return; closeSheet(); await applyLyricsCandidate(tr, c); toast(tt('Lyrics from {s}', { s: c.source })); refreshLyr(tr); },
+  lyrtrans: () => { const L = S.set.lyr; const hasAi = !!S.set.ai.key;
+    openModal(`<h2 class="mh">${tt('Translate lyrics')}</h2><label class="fld"><span>${tt('Source')}</span><select id="trby"><option value="free" ${L.transBy !== 'ai' ? 'selected' : ''}>${tt('Free translator (Google / MyMemory)')}</option><option value="ai" ${L.transBy === 'ai' && hasAi ? 'selected' : ''} ${hasAi ? '' : 'disabled'}>${tt('AI translation')}${hasAi ? ' · ' + esc(S.set.ai.model) : ' — ' + tt('add a key in Settings › Integration')}</option></select></label>
+<label class="fld"><span>${tt('Language')}</span><select id="trlang">${LY.TRANSLATE_LANGS.map(([c, n]) => `<option value="${c}" ${lyrLang() === c ? 'selected' : ''}>${n}</option>`).join('')}</select></label>${L.trans ? `<button class="btn sm press" data-a="lyrtransoff">${tt('Hide translation')}</button>` : ''}
+<div class="row two"><button class="btn press" data-a="closemodal">${t('cancel')}</button><button class="btn pri press" data-a="lyrtransgo">${tt('Translate')}</button></div>`, { label: tt('Translate lyrics') }); },
+  lyrtransgo: async () => { const by = $('#trby')?.value || 'free', lang = $('#trlang')?.value || lyrLang(); S.set.lyr = { ...S.set.lyr, transBy: by, transLang: lang, trans: true }; saveAll(); closeModal(); closeSheet();
+    const tr = cur(); if (!tr?.lyrics) return toast(tt('No lyrics to translate')); if (!$('#player').hidden && S.ptab !== 'lyrics') A.ptab('lyrics'); else renderPlayer(); await loadLyrX(tr, true); const x = LYX.get(tr.id); if (x?.tl) toast(x.tl.same ? tt('Already in {l}', { l: langName(lang) }) : tt('Translated to {l}', { l: langName(lang) })); },
+  lyrtransoff: () => { S.set.lyr = { ...S.set.lyr, trans: false }; saveAll(); closeModal(); renderPlayer(); },
+  cleartrans: async () => { const all = await store.cacheAll().catch(() => ({})); let n = 0; for (const k of Object.keys(all)) if (/^lyr(tl|rm):/.test(k)) { await store.cacheDel(k).catch(() => { }); n++; } LYX.clear(); toast(tt('Translation cache cleared ({n})', { n })); },
+  aisave: () => { const base = $('#ai-base')?.value.trim() || '', key = $('#ai-key')?.value.trim() || '', model = $('#ai-model')?.value.trim() || ''; if (base && !/^https:\/\//.test(base) && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(base)) return toast(tt('The base URL must start with https://'));
+    S.set.ai = { ...S.set.ai, base, key, model }; saveAll(); toast(tt('AI settings saved on this device')); },
+  aitest: async () => { A.aisave(); const m = $('#ai-msg'); if (!S.set.ai.key) { if (m) m.textContent = tt('Add an API key first'); return; } if (m) m.textContent = tt('Testing…');
+    try { const r = await LY.aiTranslate(['I will always love you'], lyrLang(), S.set.ai); if (m) m.textContent = '✔ ' + r.lines[0]; } catch (e) { if (m) m.textContent = '✖ ' + e.message; } },
+  aiclear: () => { S.set.ai = { ...S.set.ai, key: '' }; saveAll(); render(); toast(tt('API key removed')); }
+});
+const _sact47 = A.sact; A.sact = async (v, d) => { const x = findAny(d.id) || cur(); const m = { eq: () => A.eqsheet(), tempo: () => { closeSheet(); A.tempo(); }, karaoke: () => A.karaoke(), refetchart: () => { closeSheet(); refetchArt(x); }, info: () => detailsSheet(x) };
+  if (m[v] && x) return m[v](); return _sact47(v, d); };
+document.addEventListener('input', e => { const x = e.target;
+  if (x.dataset?.vlevel) { const k = +x.value; S.set.vlevel = k; eng.setVocalLevel(k); x.style.setProperty('--p', k * 100 + '%'); const o = $('#vlv'); if (o) o.textContent = Math.round(k * 100) + '%'; clearTimeout(S.vlT); S.vlT = setTimeout(saveAll, 300); }
+  else if (x.dataset?.eq !== undefined && x.closest('.eqv')) { const o = x.closest('label')?.querySelector('output'); if (o) o.textContent = (+x.value > 0 ? '+' : '') + x.value; }
+  else if (x.dataset?.tempo === 'speed') { setOpt('speed', +x.value, true); const o = $('#tpv'); if (o) o.textContent = '×' + (+x.value).toFixed(2); }
+  else if (x.dataset?.tempo === 'pitch') { const v = +x.value; S.set.pitch = v; const o = $('#ppv'); if (o) o.textContent = (v > 0 ? '+' : '') + v + ' ' + tt('semitones'); clearTimeout(S.ptT); S.ptT = setTimeout(() => { eng.setPitch(v, S.set.pitchLite); saveAll(); }, 120); }
+});
+document.addEventListener('change', e => { const x = e.target, a = x.dataset?.a47; if (!a) return;
+  if (a === 'pureblack') { S.set.theme = x.checked ? 'amoled' : 'dark'; applyTheme(); saveAll(); }
+  if (a === 'sysdark') { S.set.theme = x.checked ? 'system' : 'amoled'; applyTheme(); saveAll(); }
+  if (a === 'noblur') setOpt('perf.glass', !x.checked); if (a === 'noanim') setOpt('perf.reduceAnim', x.checked);
+  if (S.page === 'settings') { const sc = $('#main').scrollTop; render(); $('#main').scrollTop = sc; } });
+document.addEventListener('click', e => { if (S.set.look?.haptics && e.target.closest?.('.press, button')) try { navigator.vibrate?.(8); } catch { } }, true);
+/* ---- background play: keep the Web Audio graph (karaoke / EQ / pitch) running with the screen off ---- */
+document.addEventListener('visibilitychange', () => { if (eng.ctx && !eng.deck.paused && eng.ctx.state !== 'running') eng.ctx.resume().catch(() => { }); });
+eng.addEventListener('ctxstate', e => log('audio context', e.detail));
+eng.addEventListener('state', () => { const N = LN(); N?.setPlaying?.({ on: !eng.deck.paused && !!cur() })?.catch?.(() => { });
+  const tr = cur(); if (!tr || eng.deck.paused) return; clearTimeout(S.taintT); let n = 0, t0 = eng.deck.currentTime;
+  const chk = () => { if (cur()?.id !== tr.id || eng.deck.paused) return; if (!eng.silent() || eng.deck.currentTime <= t0) { S.vTaint = false; return; } if (++n < 3) { S.taintT = setTimeout(chk, 1200); return; }
+    if (isOnline(tr) && S.taintFor !== tr.id) { S.taintFor = tr.id; S.vTaint = true; log('graph silent while playing (cross-origin source without CORS?)', tr.title); if (S.set.vocal !== 'off') toast(tt('This source blocks audio processing, so the karaoke effect cannot be applied to it.')); } };
+  S.taintT = setTimeout(chk, 2500); });
+
 /* ---------- startup ---------- */
 async function init() {
-  try { const saved = await store.kvGet('settings', {}); S.set = { ...structuredClone(DEFAULTS), ...saved, lyr: { ...DEFAULTS.lyr, ...(saved.lyr || {}) }, perf: { ...DEFAULTS.perf, ...(saved.perf || {}) }, priv: { ...DEFAULTS.priv, ...(saved.priv || {}) }, lb: { ...DEFAULTS.lb, ...(saved.lb || {}) }, media: { ...DEFAULTS.media, ...(saved.media || {}) }, net: { ...DEFAULTS.net, ...(saved.net || {}) }, dev: { ...DEFAULTS.dev, ...(saved.dev || {}) }, setTs: { ...(saved.setTs || {}) } };
+  try { const saved = await store.kvGet('settings', {}); S.set = { ...structuredClone(DEFAULTS), ...saved, lyr: { ...DEFAULTS.lyr, ...(saved.lyr || {}), src: { ...DEFAULTS.lyr.src, ...(saved.lyr?.src || {}) } }, perf: { ...DEFAULTS.perf, ...(saved.perf || {}) }, priv: { ...DEFAULTS.priv, ...(saved.priv || {}) }, lb: { ...DEFAULTS.lb, ...(saved.lb || {}) }, media: { ...DEFAULTS.media, ...(saved.media || {}) }, net: { ...DEFAULTS.net, ...(saved.net || {}) }, dev: { ...DEFAULTS.dev, ...(saved.dev || {}) }, look: { ...DEFAULTS.look, ...(saved.look || {}) }, ai: { ...DEFAULTS.ai, ...(saved.ai || {}) }, setTs: { ...(saved.setTs || {}) } };
   // v4.4: first run on a low-end phone (≤3 GB RAM or ≤4 cores) starts in Battery saver: no blur, fewer animations, smaller artwork. Users can change it in Settings › Performance.
   try { if (!S.set.perfAuto44) { const mem = navigator.deviceMemory || 8, cores = navigator.hardwareConcurrency || 8; if ((mem <= 3 || cores <= 4) && S.set.perf?.preset !== 'high') S.set.perf = applyPreset('battery'); S.set.perfAuto44 = true; } } catch { }
     if (!saved.perf && matchMedia('(prefers-reduced-motion: reduce)').matches) S.set.perf = { ...applyPreset('battery') }; for (const k of Object.keys(saved)) if (!NOSYNC.has(k) && !(k in S.set.setTs) && JSON.stringify(saved[k]) !== JSON.stringify(DEFAULTS[k])) S.set.setTs[k] = 1; // V3 users: their own choices beat server defaults

@@ -1,4 +1,4 @@
-// LUMA TUNE v4.6.0 — LUMA MUSIC HUB
+// LUMA TUNE v4.7.0 — LUMA MUSIC HUB
 // One search, one matching engine and one album provider over every connected music catalogue.
 //
 // Provider interface (every provider implements the same shape, so new catalogues can be added without touching the app):
@@ -12,7 +12,7 @@ import * as OL from './online.js';
 
 export const MB_API = 'https://musicbrainz.org/ws/2';
 export const CAA = 'https://coverartarchive.org';
-export const HUB_UA = 'LumaTune/4.6.0 ( https://github.com/jomarjohn00-collab/luma-tune )';
+export const HUB_UA = 'LumaTune/4.7.0 ( https://github.com/jomarjohn00-collab/luma-tune )';
 const isNode = typeof window === 'undefined';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 

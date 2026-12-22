@@ -553,3 +553,67 @@ html.perf-battery .lyrics.blur p,html.no-glass .lyrics.blur p{filter:none!import
 .brandbtn{min-width:0}.brandbtn .brand-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:360px){.brandbtn .brand-name{font-size:1rem;letter-spacing:.1em}}
 @media(min-width:960px){.list.albl{display:block}}
+
+/* ======================= v4.7.0 — Liquid Glass 2 · streaming-app style player · karaoke · lyrics translation ======================= */
+/* Specular rim + soft inner glow on every glass surface; refraction (SVG displacement) only where Chromium supports
+   backdrop-filter:url() and the user has not chosen Battery saver / Disable blur / Disable animations. */
+:root{--sheet-bg:rgb(14,14,17)}[data-theme=light]{--sheet-bg:#f7f6fb}
+html.lg .glass,html.lg .spanel,html.lg .modal .box,html.lg .tabbar,html.lg .mini{isolation:isolate}
+html.lg .glass::after,html.lg .spanel::after,html.lg .modal .box::after{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
+  background:radial-gradient(120% 60% at 12% -10%,rgba(255,255,255,.16),transparent 55%),radial-gradient(90% 50% at 110% 120%,color-mix(in srgb,var(--amb,var(--ac)) 22%,transparent),transparent 60%)}
+html.lg .spanel{-webkit-backdrop-filter:blur(calc(var(--blur) + 10px)) saturate(190%);backdrop-filter:blur(calc(var(--blur) + 10px)) saturate(190%);background:linear-gradient(160deg,rgba(255,255,255,.10),rgba(255,255,255,.02) 40%),color-mix(in srgb,var(--sheet-bg) 80%,transparent);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 0 0 1px rgba(255,255,255,.06),0 -20px 60px rgba(0,0,0,.45)}
+html.lg-refract .tabbar,html.lg-refract .mini,html.lg-refract .spanel,html.lg-refract .npcard,html.lg-refract .volcard{-webkit-backdrop-filter:blur(calc(var(--blur) * .6)) saturate(180%);backdrop-filter:url(#lg-refract) blur(calc(var(--blur) * .6)) saturate(180%)}
+html.no-glass .spanel{background:var(--sheet-bg);-webkit-backdrop-filter:none;backdrop-filter:none}
+html.no-glass .glass::after,html.no-glass .spanel::after,html.no-glass .modal .box::after{display:none}
+/* album-art ambient colour behind the whole app */
+html.lg-tint #bgfx::after{content:"";position:absolute;inset:-20%;background:radial-gradient(60% 45% at 30% 15%,color-mix(in srgb,var(--amb,transparent) 30%,transparent),transparent 70%),radial-gradient(50% 40% at 80% 90%,color-mix(in srgb,var(--amb,transparent) 18%,transparent),transparent 70%);transition:background 1.2s}
+/* springy press feedback */
+html.lg:not(.reduce-motion) .press{transition:transform .35s var(--ease),background .2s,box-shadow .2s}html.lg:not(.reduce-motion) .press:active{transform:scale(.94)}
+/* player tinted by the artwork (dynamic theme) */
+#player{--art:var(--ac)}
+html.lg-tint .pbg{background-color:color-mix(in srgb,var(--art) 40%,transparent)}
+html.lg-tint .sheet:not(.lyrmode) .pin::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,var(--art) 28%,transparent),transparent 45%,color-mix(in srgb,var(--art) 14%,transparent))}
+html.lg-tint .pbg.lyrbg::after{background:linear-gradient(180deg,color-mix(in srgb,var(--art) 45%,rgba(0,0,0,.35)),rgba(0,0,0,.6))}
+.sq.karaoke.on,.btn.karaoke.on,.lytools .btn.on{background:color-mix(in srgb,var(--art,var(--ac)) 70%,#fff 10%);color:#fff}
+.pbottom{grid-template-columns:1fr auto auto 1fr}
+/* lyrics: translation + romanization under each line, controls auto-hide */
+.lyrics p .lw{display:block}
+.lyrics p small{display:block;font-weight:600;line-height:1.3;margin-top:4px;opacity:.9;letter-spacing:.01em;white-space:normal}
+.lyrics p .lrm{font-size:calc(var(--lyr,30px) * .5);color:rgba(255,255,255,.85);font-style:italic}
+.lyrics p .ltl{font-size:calc(var(--lyr,30px) * .48);color:rgba(255,255,255,.78)}
+.lyrics p:not(.on) small{opacity:.7}
+.lsrc{text-align:center;max-width:100%}
+.lsearch{display:grid;justify-items:center;gap:10px;padding:24px 8px;color:#fff}.lsearch p{font-size:1.1rem;font-weight:700;opacity:.95}
+.lsearch ul{list-style:none;padding:0;display:grid;gap:6px;min-width:220px}.lsearch li{display:flex;justify-content:space-between;gap:16px;padding:8px 14px;border-radius:12px;background:rgba(255,255,255,.08);font-size:.92rem}
+.lsearch li small{opacity:.75}.lsearch li.found{background:color-mix(in srgb,#22c55e 30%,rgba(255,255,255,.08))}.lsearch li.searching small::after{content:"";display:inline-block;width:6px}
+.lspin{width:34px;height:34px;border-radius:50%;border:3px solid rgba(255,255,255,.25);border-top-color:#fff;animation:spin 1s linear infinite}
+html.reduce-motion .lspin{animation:none}
+#player.ctl-hide .lyrmode-ctl,#player.ctl-hide.lyrmode .seek,#player.ctl-hide.lyrmode .tr,#player.ctl-hide.lyrmode .vrow,#player.ctl-hide.lyrmode .lyfoot{display:none}
+#player.ctl-auto.lyrmode .seek,#player.ctl-auto.lyrmode .tr,#player.ctl-auto.lyrmode .vrow,#player.ctl-auto.lyrmode .lyfoot,#player.ctl-auto.lyrmode .lytools{transition:opacity .45s,transform .45s var(--ease)}
+#player.ctl-auto.idle.lyrmode .seek,#player.ctl-auto.idle.lyrmode .tr,#player.ctl-auto.idle.lyrmode .vrow,#player.ctl-auto.idle.lyrmode .lyfoot{opacity:0;transform:translateY(12px);pointer-events:none}
+#player.ctl-auto.idle.lyrmode .lytools{opacity:.35}
+.sheet.lyrfs .lytools .btn[data-a=lyrmenu]{display:inline-flex}
+/* karaoke segmented control */
+.seg3{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;padding:4px;border-radius:18px;background:rgba(255,255,255,.07)}
+.seg3 button{height:44px;border-radius:14px;font-weight:600;font-size:.92rem}.seg3 button.on{background:var(--ac);color:var(--on-ac);box-shadow:0 6px 18px rgba(0,0,0,.25)}
+[data-theme=light] .seg3{background:rgba(0,0,0,.06)}
+/* equalizer with vertical sliders */
+.eqv{display:grid;grid-template-columns:repeat(10,1fr);gap:2px;padding:10px 4px;border-radius:var(--r2);background:rgba(255,255,255,.05)}
+.eqv label{display:grid;justify-items:center;gap:6px;font-size:.72rem;color:var(--mut)}.eqv output{font-variant-numeric:tabular-nums;color:var(--tx);font-weight:600}
+.eqv .vsl{display:block;width:28px;height:150px;position:relative}
+.eqv .vsl input{position:absolute;left:50%;top:50%;width:150px;height:28px;transform:translate(-50%,-50%) rotate(-90deg);accent-color:var(--ac);margin:0}
+/* tempo & pitch dialog */
+.tpbox{display:grid;gap:8px;padding:12px;border-radius:var(--r2);background:rgba(255,255,255,.05);margin-bottom:10px}.tpbox input[type=range]{width:100%;accent-color:var(--ac)}.tpbox output{color:var(--ac2);font-variant-numeric:tabular-nums}
+/* details sheet */
+.dlist{display:grid;gap:2px;padding:6px 14px;border-radius:var(--r2)}
+.drow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}.drow:last-child{border-bottom:0}
+.drow span{display:grid;min-width:0}.drow small{color:var(--mut);font-size:.78rem}.drow b{font-weight:500;overflow-wrap:anywhere}
+.drow.col{display:grid;justify-content:stretch}.desc{color:var(--tx);opacity:.9;line-height:1.45;font-size:.92rem}.desc.clamp{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+/* top mixes collage */
+.collage{display:grid!important;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;overflow:hidden;padding:0}
+.collage i{background:var(--s3) center/cover;display:block}
+/* nerd stats */
+.nerd{font:500 .72rem/1.5 ui-monospace,monospace;padding:8px 12px;border-radius:14px;color:var(--tx);opacity:.92}
+/* AI form */
+.aiform{display:grid;gap:8px;padding:12px 14px}
