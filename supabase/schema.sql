@@ -70,7 +70,7 @@ insert into setting_defs values
  ('require_owner_mfa','owner',5,'bool')
 on conflict (key) do update set perm = excluded.perm, max_len = excluded.max_len, kind = excluded.kind;
 insert into app_settings(key, value) values ('app_name','LUMA TUNE'),('tagline','PLAY. DISCOVER. FEEL.'),('default_accent','#8b5cf6'),('default_theme','dark'),
- ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.6.0'),('release_notes',''),('maintenance_message',''),
+ ('welcome_text','Your music, your space.'),('onboarding_text',''),('logo_url',''),('app_version','4.7.0'),('release_notes',''),('maintenance_message',''),
  ('ai_system_prompt',''),('ai_rate_per_min','10'),('ai_model',''),('support_email',''),('default_language','en'),('registration_message',''),('require_owner_mfa','false')
 on conflict (key) do nothing;
 update app_settings set value = '4.2.0' where key = 'app_version' and value in ('3.0.0', '4.0.0', '4.1.0', '4.1.1', '');

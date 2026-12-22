@@ -11,4 +11,6 @@ head -c 40000 /dev/urandom > "$OUT/bad.mp3"
 printf 'this is not audio' > "$OUT/notes.txt"
 # A file with an audio extension whose bytes are a PNG (corrupted/mislabelled)
 cp "$OUT/cover.png" "$OUT/fake.wav"
+# v4.7 karaoke test mix: centred 1 kHz "voice" + side-only 300 Hz instrument (L = +, R = -) + centred 60 Hz bass
+ffmpeg -loglevel error -y -f lavfi -i "aevalsrc=0.3*sin(2*PI*1000*t)+0.3*sin(2*PI*300*t)+0.3*sin(2*PI*60*t)|0.3*sin(2*PI*1000*t)-0.3*sin(2*PI*300*t)+0.3*sin(2*PI*60*t):s=48000:d=12" -c:a pcm_s16le "$OUT/ks.wav"
 echo "media written to $OUT"

@@ -52,7 +52,7 @@ public class DownloadWorker extends Worker {
         try {
             con = (HttpURLConnection) new URL(url).openConnection();
             con.setInstanceFollowRedirects(true); con.setConnectTimeout(15000); con.setReadTimeout(30000);
-            con.setRequestProperty("User-Agent", "LumaTune/4.6.0 (Android; +https://github.com/jomarjohn00-collab/luma-tune)"); con.setRequestProperty("Accept-Encoding", "identity");
+            con.setRequestProperty("User-Agent", "LumaTune/4.7.0 (Android; +https://github.com/jomarjohn00-collab/luma-tune)"); con.setRequestProperty("Accept-Encoding", "identity");
             if (got > 0) con.setRequestProperty("Range", "bytes=" + got + "-");
             int code = con.getResponseCode();
             boolean append;

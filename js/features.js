@@ -1,7 +1,7 @@
 // LUMA TUNE v4.1 — pure feature logic (no DOM) so it can be unit-tested in Node.
 // Moods/energy, quick picks, similar-song radio, listening stats, performance presets, backup validation, ListenBrainz payloads.
 
-export const APP_VERSION = '4.6.0';
+export const APP_VERSION = '4.7.0';
 const DAY = 864e5;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 

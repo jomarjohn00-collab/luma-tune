@@ -129,10 +129,10 @@ test('V4 pitch shift handles chords (two tones keep their interval)', () => {
 test('V4 pitch shift is fast enough for real time (>= 10x on this machine, both frame sizes)', () => {
   for (const fr of [2048, 1024]) { const x = sine(440, SR * 4); const t0 = performance.now(); shift(5, x, fr); const ms = performance.now() - t0; assert.ok(4000 / ms >= 10, `frame ${fr}: ${(4000 / ms).toFixed(1)}x real time`); }
 });
-test('package + app version are 4.6.0', () => {
-  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.6.0');
-  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.6\.0'/);
-  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.6\.0'/);
+test('package + app version are 4.7.0', () => {
+  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.7.0');
+  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.7\.0'/);
+  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.7\.0'/);
   assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'owner_email', 'jomarjohn00@gmail\.com'/);
 });
 test('V4 no secrets in frontend files', () => {
@@ -143,7 +143,7 @@ test('V4 no secrets in frontend files', () => {
 import * as F from '../js/features.js';
 
 import { FIL } from '../js/i18n-fil.js';
-test('v4.6 version constant everywhere', () => { assert.equal(F.APP_VERSION, '4.6.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.6.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.6\.0/); const v = JSON.parse(readFileSync(new URL('../version.json', import.meta.url))); assert.equal(v.version, '4.6.0'); assert.equal(v.released, '2026-12-22'); });
+test('v4.7 version constant everywhere', () => { assert.equal(F.APP_VERSION, '4.7.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.7.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.7\.0/); const v = JSON.parse(readFileSync(new URL('../version.json', import.meta.url))); assert.equal(v.version, '4.7.0'); assert.equal(v.released, '2026-12-22'); });
 test('performance presets set every option and map to <html> classes', () => {
   for (const n of ['battery', 'balanced', 'high']) { const p = F.applyPreset(n); assert.equal(F.presetOf(p), n); F.PERF_KEYS.forEach(k => assert.ok(k in p, k)); }
   const bat = F.perfClasses(F.applyPreset('battery')); assert.ok(bat.includes('no-glass') && bat.includes('reduce-motion') && bat.includes('no-anim-bg') && bat.includes('perf-battery'));
@@ -287,7 +287,7 @@ test('hub: MusicBrainz requests are throttled to ~1/s, identify LUMA TUNE in the
   const f = hubFetch({ '/release-group?query': () => (n503-- > 0 ? { __status: 503 } : { 'release-groups': [{ id: 'rg1', title: 'Abbey Road', score: 100, 'primary-type': 'Album', 'first-release-date': '1969-09-26', 'artist-credit': [{ name: 'The Beatles' }] }] }) }, calls);
   const t0 = Date.now(); const a = await H.mbAlbums('abbey road', f); const a2 = await H.mbAlbums('abbey road 2', f); const dt = Date.now() - t0;
   assert.equal(a[0].name, 'Abbey Road'); assert.equal(a[0].by, 'The Beatles'); assert.equal(a[0].year, '1969'); assert.equal(a[0].art, 'https://coverartarchive.org/release-group/rg1/front-250'); assert.equal(a[0].source, 'musicbrainz');
-  assert.equal(calls.length, 3, 'one 503 retried'); assert.ok(calls.every(c => c.o.headers['User-Agent'].startsWith('LumaTune/4.6.0 (')), 'User-Agent with contact URL'); assert.ok(calls.every(c => c.u.includes('fmt=json')));
+  assert.equal(calls.length, 3, 'one 503 retried'); assert.ok(calls.every(c => c.o.headers['User-Agent'].startsWith('LumaTune/4.7.0 (')), 'User-Agent with contact URL'); assert.ok(calls.every(c => c.u.includes('fmt=json')));
   assert.ok(dt >= 2000, 'three requests are spaced >= 1 s apart (took ' + dt + ' ms)'); assert.ok(a2.length === 1);
 });
 test('hub: MusicBrainz album details -> official earliest release -> tracklist with durations', async () => {
@@ -340,4 +340,81 @@ test('v4.4 Internet Archive: only CC/public-domain items, best MP3 per track, va
   assert.equal(l[0].url, 'https://archive.org/download/net001/01%20Song.mp3'); assert.ok(OL4.validOnline(l[0])); assert.equal(OL4.mergeOnline([l[0]]).length, 1);
   assert.equal(OL4.iaFiles({ ...meta, metadata: { ...meta.metadata, licenseurl: '' } }).length, 0, 'no licence = not listed');
   assert.ok(!OL4.validOnline({ ...l[0], url: 'https://evil.example/x.mp3' }));
+});
+
+/* ---------------- v4.7: word-by-word lyrics sources, matching, translation, romanization, karaoke ---------------- */
+import * as LY from '../js/lyrics.js';
+test('v4.7 Enhanced LRC (LRCLIB word tags) parses into timed words', () => {
+  const l = c.parseLRC('[00:12.00]<00:12.00>Hello <00:12.50>dear <00:13.10>world\n[00:15.00]Plain line');
+  assert.equal(l.length, 2); assert.deepEqual(l[0].words.map(w => [w.t, w.text]), [[12, 'Hello '], [12.5, 'dear '], [13.1, 'world']]); assert.equal(l[0].text, 'Hello dear world'); assert.equal(l[1].words, undefined);
+  assert.ok(c.hasWordTiming(l)); assert.equal(c.activeWord(l[0], 12.6), 1);
+});
+test('v4.7 NetEase yrc: word timing parsed, credit / copyright lines and JSON lines dropped, converted to Enhanced LRC', () => {
+  const yrc = ['{"t":0,"c":[{"tx":"作词: "},{"tx":"Someone"}]}', '[1,4890](1,270,0)词(270,270,0)版(540,270,0)权(810,270,0)管(1080,270,0)理(1350,270,0)方(1620,270,0)：(1890,270,0)某公司',
+    '[22310,3000](22310,2880,0)都 (25190,310,0)是(25500,290,0)勇(25790,230,0)敢(26020,400,0)的', '[30000,2000](30000,500,0)Hello (30500,600,0)world'].join('\n');
+  const p = LY.parseYRC(yrc); assert.equal(p.length, 2); assert.equal(p[0].text, '都 是勇敢的'); assert.equal(p[0].t, 22.31); assert.deepEqual(p[0].words.map(w => w.t), [22.31, 25.19, 25.5, 25.79, 26.02]); assert.equal(p[1].words[1].text, 'world');
+  const lrc = LY.yrcToLRC(yrc); assert.equal(lrc.split('\n')[0], '[00:22.31]<00:22.31>都 <00:25.19>是<00:25.50>勇<00:25.79>敢<00:26.02>的');
+  const back = c.parseLRC(lrc); assert.equal(back[1].words.length, 2); assert.ok(c.hasWordTiming(back));
+  assert.equal(LY.cleanLRC('{"t":0}\n[00:00.00] 作词 : X\n[00:01.00] 制作人 : Y\n[00:09.48]The club\n[00:10.00]'), '[00:09.48]The club');
+});
+test('v4.7 translation / romanization lines are aligned to lyric lines by time', () => {
+  const lines = c.parseLRC('[00:09.48]The club\n[00:11.75]So the bar\n[00:20.00]Same');
+  assert.deepEqual(LY.alignByTime(lines, '[00:09.48]夜店\n[00:11.70]所以酒吧\n[00:30.00]远'), ['夜店', '所以酒吧', '']);
+});
+test('v4.7 source matching: duration, title and artist decide; wrong songs and remixes lose', () => {
+  const want = { title: 'Shape of You', artist: 'Ed Sheeran', duration: 234 };
+  assert.equal(LY.scoreCandidate(want, { title: 'Shape of You', artist: 'Ed Sheeran', duration: 280, text: 'x' }), -1, 'duration > 20 s off');
+  assert.equal(LY.scoreCandidate(want, { title: 'Perfect', artist: 'Ed Sheeran', duration: 234, text: 'x' }), -1, 'other title');
+  assert.equal(LY.scoreCandidate(want, { title: 'Shape of You', artist: 'Major Lazer', duration: 234, text: 'x' }), -1, 'other artist');
+  const r = LY.rankCandidates(want, [
+    { source: 'LRCLIB', title: 'Shape of You', artist: 'Ed Sheeran', duration: 234, text: 'a', synced: true },
+    { source: 'NetEase', title: 'Shape of You (Galantis Remix)', artist: 'Ed Sheeran, Galantis', duration: 236, text: 'b', synced: true, words: true },
+    { source: 'Better Lyrics', title: 'Shape of You', artist: 'Ed Sheeran', duration: 234, text: 'c', synced: true, words: true },
+    { source: 'LRCLIB', title: 'Shape Of You', artist: 'Ed Sheeran', duration: 233, text: 'd', synced: false }]);
+  assert.deepEqual(r.map(x => x.source + ':' + x.text), ['Better Lyrics:c', 'LRCLIB:a', 'LRCLIB:d', 'NetEase:b'], 'the right recording (even plain) beats a remix');
+  assert.ok(LY.artistMatch('IV of Spades', 'IV OF SPADES') === 1 && LY.artistMatch('BTS', 'BTS, Halsey') >= .85);
+  assert.ok(LY.titleMatch('Jika Itu Yang Terbaik (Acoustic Blues Version)', 'Jika Itu Yang Terbaik') === 1);
+});
+test('v4.7 lyricsCandidates: native-only sources are skipped on the web, progress reported, best match first', async () => {
+  const f = async u => ({ ok: true, json: async () => u.includes('/api/get') ? { id: 1, trackName: 'Mundo', artistName: 'IV of Spades', duration: 330, syncedLyrics: '[00:01.00]Ika’y aking mundo' } : [{ id: 2, trackName: 'Mundo', artistName: 'IV of Spades', duration: 350, plainLyrics: 'x' }] });
+  const prog = []; const all = await LY.lyricsCandidates({ title: 'Mundo', artist: 'IV of Spades', duration: 331 }, { f, onProgress: (n, s) => prog.push(n + ':' + s) });
+  assert.deepEqual(prog.filter(p => p.startsWith('Better') || p.startsWith('NetEase')), ['Better Lyrics:skipped', 'NetEase:skipped']); assert.ok(prog.includes('LRCLIB:found'));
+  assert.equal(all[0].source, 'LRCLIB'); assert.equal(all[0].synced, true); assert.equal(all.length, 2);
+  const get = async u => u.includes('cloudsearch') ? { result: { songs: [{ id: 9, name: 'Mundo', ar: [{ name: 'IV Of Spades' }], al: { name: 'Mundo' }, dt: 331000 }] } } : u.includes('lyric') ? { yrc: { lyric: '[1000,900](1000,400,0)Ika’y (1400,500,0)mundo\n[3000,900](3000,400,0)a (3400,500,0)b\n[5000,900](5000,400,0)c (5400,500,0)d' }, lrc: { lyric: '[00:01.00]x' }, tlyric: { lyric: '' } } : null;
+  const all2 = await LY.lyricsCandidates({ title: 'Mundo', artist: 'IV of Spades', duration: 331 }, { f, get, enabled: { bl: false } });
+  assert.equal(all2[0].source, 'NetEase'); assert.ok(all2[0].words);
+});
+test('v4.7 free translator response parsing + chunking + AI reply parsing', () => {
+  assert.deepEqual(LY.parseGtxT([['mahal kita', 'ko'], ['salamat', 'ja']], 2), [{ text: 'mahal kita', lang: 'ko' }, { text: 'salamat', lang: 'ja' }]);
+  assert.deepEqual(LY.parseGtxT(['mahal kita', 'ko'], 1), [{ text: 'mahal kita', lang: 'ko' }]);
+  const ch = LY.chunkLines(Array(100).fill('a long lyric line here'), 300); assert.ok(ch.length > 5 && ch.flat().length === 100);
+  assert.deepEqual(LY.parseAiArray('Sure!\n["isa", "", "tatlo"]', 4), ['isa', '', 'tatlo', '']); assert.throws(() => LY.parseAiArray('no list', 2));
+  assert.ok(LY.sameLang('tl', 'fil') && LY.sameLang('zh-CN', 'zh') && !LY.sameLang('en', 'fil'));
+});
+test('v4.7 romanization: Hangul (linking, ㄹㄹ) and kana (digraphs, small tsu, long vowels) on the device', () => {
+  assert.equal(LY.romanizeHangul('사랑해요'), 'saranghaeyo'); assert.equal(LY.romanizeHangul('정말로'), 'jeongmallo'); assert.equal(LY.romanizeHangul('아름다워'), 'areumdawo'); assert.equal(LY.romanizeHangul('좋아'), 'joa');
+  assert.equal(LY.romanizeKana('ありがとう'), 'arigatou'); assert.equal(LY.romanizeKana('きょう'), 'kyou'); assert.equal(LY.romanizeKana('がっこう'), 'gakkou'); assert.equal(LY.romanizeKana('ラーメン'), 'raamen'); assert.equal(LY.romanizeKana('しゃしん'), 'shashin');
+  assert.equal(LY.detectScript('사랑'), 'ko'); assert.equal(LY.detectScript('君が好き'), 'ja'); assert.equal(LY.detectScript('晴天'), 'zh'); assert.equal(LY.detectScript('hello'), null);
+  assert.ok(LY.needsRoman(['hello', '사랑해']) && !LY.needsRoman(['hello']));
+});
+test('v4.7 karaoke mode switching: gain plan per mode and level', async () => {
+  globalThis.window ||= globalThis; globalThis.document ||= { addEventListener() { } }; globalThis.Audio ||= class { addEventListener() { } };
+  const { Engine } = await import('../js/engine.js');
+  assert.deepEqual(Engine.vocalGains('off'), { dry: 1, inst: 0, leftIn: 0, voc: 0 });
+  assert.deepEqual(Engine.vocalGains('instrumental', 0), { dry: 0, inst: 1, leftIn: 0, voc: 0 });
+  assert.deepEqual(Engine.vocalGains('instrumental', .3), { dry: 0, inst: 1, leftIn: .3, voc: 0 });
+  assert.deepEqual(Engine.vocalGains('vocal', .5), { dry: .3, inst: 0, leftIn: 0, voc: 1.5 });
+  assert.deepEqual(Engine.vocalGains('vocal', 9), { dry: .6, inst: 0, leftIn: 0, voc: 1.5 }, 'level clamped');
+  const e = new Engine(); assert.equal(e.setVocalMode('instrumental', .2), 'instrumental'); assert.equal(e.vlevel, .2); assert.equal(e.setVocalMode('bogus'), 'off'); // no AudioContext in Node: state only
+});
+test('v4.7 audio stream info (Details sheet) from file headers', () => {
+  assert.deepEqual(c.audioInfo(new Uint8Array([0xFF, 0xFB, 0x90, 0x64, ...new Array(100).fill(0)])), { codec: 'MP3', sampleRate: 44100, channels: 2, bitrate: 128, vbr: false });
+  const w = new Uint8Array(44); 'RIFF....WAVEfmt '.split('').forEach((ch, i) => w[i] = ch.charCodeAt(0)); const dv = new DataView(w.buffer); dv.setUint16(20, 1, true); dv.setUint16(22, 2, true); dv.setUint32(24, 48000, true); dv.setUint32(28, 192000, true); dv.setUint16(34, 16, true);
+  assert.deepEqual(c.audioInfo(w), { codec: 'WAV (PCM)', channels: 2, sampleRate: 48000, bitrate: 1536, bits: 16 });
+  assert.deepEqual(c.audioInfo(new Uint8Array([1, 2, 3])), {});
+});
+test('v4.7 new EQ presets cover 10 bands and the app stays video-free', () => {
+  for (const n of ['Normal', 'Dance', 'Hip-Hop', 'Acoustic', 'Late Night']) assert.equal(c.EQ_PRESETS[n].length, 10);
+  const t = readFileSync(new URL('../js/lyrics.js', import.meta.url), 'utf8'); assert.doesNotMatch(t, /youtube|youtu\.be|<video|innertube/i);
+  assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /js\/lyrics\.js/);
 });

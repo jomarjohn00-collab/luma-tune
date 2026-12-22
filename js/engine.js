@@ -16,16 +16,32 @@ export class Engine extends EventTarget {
     let c; try { c = this.ctx = new C({ latencyHint: this.latencyHint }); } catch { c = this.ctx = new C(); }
     this.norm = []; this.deckGain = this.decks.map((a, i) => { const s = c.createMediaElementSource(a), n = c.createGain(), g = c.createGain(); s.connect(n); n.connect(g); this.norm[i] = n; return g; });
     this.mix = c.createGain(); this.deckGain.forEach(g => g.connect(this.mix));
-    // Vocal stage (permanent wiring; modes only flip gains). mid=(L+R)/2 ; side=(L-R)/2
-    this.vmode = 'off'; this.stage = c.createGain(); this.dry = c.createGain(); this.mix.connect(this.dry); this.dry.connect(this.stage);
+    // v4.7 karaoke stage (permanent wiring; modes only move gains, so switching is click-free and costs nothing when off).
+    //   mid = (L+R)/2 (centre: lead vocal, kick, bass) · side = (L-R)/2 (stereo instruments, reverb)
+    //   Instrumental: L' = side + keep(mid), R' = -side + keep(mid); keep = mid below ~150 Hz (bass/kick) + above ~8 kHz (air/cymbals)
+    //                 + `level` × the vocal band of mid (how much voice is left in, 0..1).
+    //   Vocals only:  vocal band of mid (150 Hz – 8 kHz, side already cancelled) + `level` × the original mix (backing bleed).
+    this.vmode = 'off'; this.vlevel = 0; this.stage = c.createGain(); this.dry = c.createGain(); this.mix.connect(this.dry); this.dry.connect(this.stage);
     this.split = c.createChannelSplitter(2); this.mix.connect(this.split);
-    const l = c.createGain(), r = c.createGain(), inv = c.createGain(); inv.gain.value = -1; this.split.connect(l, 0); this.split.connect(r, 1); r.connect(inv);
-    this.instSum = c.createGain(); l.connect(this.instSum); inv.connect(this.instSum); this.instSum.gain.value = .5;   // side signal (center removed)
-    this.vocSum = c.createGain(); l.connect(this.vocSum); r.connect(this.vocSum); this.vocSum.gain.value = .5;         // mid signal
-    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = .45; this.vocSum.connect(bp);
-    this.instG = c.createGain(); this.vocG = c.createGain(); this.instG.gain.value = 0; this.vocG.gain.value = 0;
-    this.instSum.connect(this.instG); bp.connect(this.vocG); this.merge = c.createChannelMerger(2);
-    [this.instG, this.vocG].forEach(g => { g.connect(this.merge, 0, 0); g.connect(this.merge, 0, 1); }); this.merge.connect(this.stage);
+    const mid = c.createGain(); mid.gain.value = .5; this.split.connect(mid, 0); this.split.connect(mid, 1);
+    const inv = c.createGain(); inv.gain.value = -1; this.split.connect(inv, 1);
+    const side = c.createGain(); side.gain.value = .5; this.split.connect(side, 0); inv.connect(side);
+    const bq = (type, f, q = .7071) => { const n = c.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n; };
+    const chain = (src, ...ns) => { let x = src; for (const n of ns) { x.connect(n); x = n; } return x; };
+    const lowKeep = chain(mid, bq('lowpass', 150), bq('lowpass', 150)), highKeep = chain(mid, bq('highpass', 8000), bq('highpass', 8000));
+    this.vband = chain(mid, bq('highpass', 150), bq('highpass', 150), bq('lowpass', 8000), bq('lowpass', 8000));
+    this.instBus = c.createGain(); this.instBus.gain.value = 0; this.merge = c.createChannelMerger(2);
+    this.keepG = c.createGain(); lowKeep.connect(this.keepG); highKeep.connect(this.keepG);
+    this.leftIn = c.createGain(); this.vband.connect(this.leftIn); this.leftIn.gain.value = 0;   // voice left in (instrumental)
+    const sideR = c.createGain(); sideR.gain.value = -1; side.connect(sideR);
+    // instrumental: left = side + keep + leftIn ; right = -side + keep + leftIn  (summed inside two per-channel buses)
+    const busL = c.createGain(), busR = c.createGain(); side.connect(busL); sideR.connect(busR); [this.keepG, this.leftIn].forEach(g => { g.connect(busL); g.connect(busR); });
+    busL.connect(this.instBus); this.instBusR = c.createGain(); this.instBusR.gain.value = 0; busR.connect(this.instBusR);
+    this.instBus.connect(this.merge, 0, 0); this.instBusR.connect(this.merge, 0, 1);
+    this.vocG = c.createGain(); this.vocG.gain.value = 0; this.vband.connect(this.vocG); this.vocG.connect(this.merge, 0, 0); this.vocG.connect(this.merge, 0, 1);
+    this.merge.connect(this.stage);
+    // Keep the graph alive in the background: if the OS suspends / interrupts the context while a song plays, resume it.
+    c.onstatechange = () => { if (c.state !== 'running' && c.state !== 'closed' && !this.deck.paused) c.resume().catch(() => { }); this.emit('ctxstate', c.state); };
     this.eq = EQ_FREQS.map((f, i) => { const b = c.createBiquadFilter(); b.type = i === 0 ? 'lowshelf' : i === 9 ? 'highshelf' : 'peaking'; b.frequency.value = f; b.Q.value = 1.1; b.gain.value = 0; return b; });
     this.bass = c.createBiquadFilter(); this.bass.type = 'lowshelf'; this.bass.frequency.value = 90;
     this.treble = c.createBiquadFilter(); this.treble.type = 'highshelf'; this.treble.frequency.value = 6000;
@@ -62,10 +78,21 @@ export class Engine extends EventTarget {
   setBalance(v) { this._init(); this.balance = Math.max(-1, Math.min(1, +v || 0)); if (this.pan) this.pan.pan.value = this.balance; }
   get outputSelectable() { return !!(this.ctx && this.ctx.setSinkId); }
   async setOutput(id) { this._init(); if (this.ctx?.setSinkId) { await this.ctx.setSinkId(id || ''); return true; } return false; }
-  setVocalMode(m) { // 'off' | 'instrumental' (center-cancel) | 'vocal' (center-extract). Approximation, not AI stem separation.
-    this._init(); this.vmode = m; if (!this.ctx) return; const t = this.ctx.currentTime;
-    this.dry.gain.setTargetAtTime(m === 'off' ? 1 : 0, t, .02); this.instG.gain.setTargetAtTime(m === 'instrumental' ? 1.6 : 0, t, .02); this.vocG.gain.setTargetAtTime(m === 'vocal' ? 1.8 : 0, t, .02);
+  // 'off' | 'instrumental' | 'vocal'. level 0..1: instrumental = how much voice stays in, vocal = how much backing stays in.
+  // Real-time mid/side processing on the playback graph (works with the screen off) — an approximation, not AI stem separation.
+  setVocalMode(m, level = this.vlevel) {
+    this._init(); this.vmode = ['instrumental', 'vocal'].includes(m) ? m : 'off'; this.vlevel = Math.max(0, Math.min(1, +level || 0)); if (!this.ctx) return this.vmode; const t = this.ctx.currentTime, k = this.vlevel, ramp = (p, v) => p.setTargetAtTime(v, t, .03);
+    const inst = this.vmode === 'instrumental', voc = this.vmode === 'vocal';
+    ramp(this.dry.gain, this.vmode === 'off' ? 1 : voc ? k * .6 : 0); ramp(this.instBus.gain, inst ? 1 : 0); ramp(this.instBusR.gain, inst ? 1 : 0);
+    ramp(this.keepG.gain, 1); ramp(this.leftIn.gain, inst ? k : 0); ramp(this.vocG.gain, voc ? 1.5 : 0); return this.vmode;
   }
+  setVocalLevel(level) { return this.setVocalMode(this.vmode, level); }
+  static vocalGains(m, k = 0) { // the same gain plan as setVocalMode, as plain numbers (unit-tested)
+    const inst = m === 'instrumental', voc = m === 'vocal'; k = Math.max(0, Math.min(1, +k || 0));
+    return { dry: m === 'instrumental' || voc ? (voc ? k * .6 : 0) : 1, inst: inst ? 1 : 0, leftIn: inst ? k : 0, voc: voc ? 1.5 : 0 };
+  }
+  // True when the graph outputs digital silence while the element is playing (a cross-origin source without CORS mutes Web Audio).
+  silent() { const a = this.levels(); if (!a || this.deck.paused || !this.deck.currentTime || this.deck.volume === 0) return false; let s = 0; for (const v of a) s += v; return s === 0; }
   async load(blobOrUrl, autoplay = true) {
     this._init(); if (autoplay) await this.ctx?.resume?.(); const d = this.deck;
     if (this.url[this.cur]?.startsWith('blob:')) URL.revokeObjectURL(this.url[this.cur]);
