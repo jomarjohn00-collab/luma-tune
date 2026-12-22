@@ -1,0 +1,31 @@
+// LIVE checks against the real public APIs (network required). Not part of `npm test` (which must work offline).
+// Run: node tests/live-apis.mjs
+import * as OL from '../js/online.js';
+import * as H from '../js/hub.js';
+const R = []; const ok = (name, cond, extra = '') => { R.push([name, !!cond]); console.log((cond ? 'PASS ' : 'FAIL ') + name + (cond ? '' : ' ' + extra)); };
+const step = async (name, fn) => { try { await fn(); } catch (e) { ok(name, false, e?.stack || e); } };
+await step('Audius discovery host', async () => { const h = await OL.audiusHost(); ok('Audius discovery host (api.audius.co) answers', /^https:\/\//.test(h), h); });
+let au = [];
+await step('Audius search', async () => { au = await OL.auSearch('lofi'); ok('Audius search returns streamable tracks with official stream URLs', au.length > 0 && au.every(t => /^https:\/\/api\.audius\.co\/v1\/tracks\/[\w-]+\/stream\?app_name=LUMATUNE$/.test(t.url)), au.length); });
+await step('Audius stream', async () => { const r = await fetch(au[0].url, { headers: { Range: 'bytes=0-2047' } }); const b = new Uint8Array(await r.arrayBuffer()); ok('Audius stream URL serves audio bytes (HTTP ' + r.status + ', ' + (r.headers.get('content-type') || '') + ')', (r.status === 200 || r.status === 206) && b.length > 100, r.status); });
+await step('Audius downloadable', async () => {
+  const l = await OL.auSearch('free download'); const dl = l.filter(t => t.dlOk); const nodl = l.filter(t => !t.dlOk);
+  ok('Audius: only artist-enabled downloads get a download URL (' + dl.length + ' of ' + l.length + ')', dl.every(t => H.canDownload(t) && /\/download\?app_name=LUMATUNE$/.test(t.dlUrl)) && nodl.every(t => !t.dlUrl && !H.canDownload(t)));
+  if (dl[0]) { const r = await fetch(dl[0].dlUrl, { headers: { Range: 'bytes=0-15' } }); const b = new Uint8Array(await r.arrayBuffer()); const { sniffAudio } = await import('../js/core.js'); ok('Audius download endpoint serves a real audio file (' + (sniffAudio(b) || 'unknown') + ', HTTP ' + r.status + ')', (r.status === 200 || r.status === 206) && !!sniffAudio(b)); }
+  else ok('Audius download endpoint (no downloadable track in this search)', false);
+});
+await step('Audius artist', async () => { const a = await OL.auArtist('lofi girl'); ok('Audius artist profile loads (top tracks + albums arrays)', !a || (Array.isArray(a.top) && Array.isArray(a.albums)), JSON.stringify(a)?.slice(0, 200)); });
+let ia = [];
+await step('Internet Archive search', async () => { ia = await OL.iaSearch('jazz'); ok('Internet Archive search returns CC/PD MP3 tracks (' + ia.length + ')', ia.length > 0 && ia.every(t => t.dlOk && /^https:\/\/archive\.org\/download\/.+\.mp3$/i.test(t.url) && /creativecommons|publicdomain/i.test(t.license))); });
+await step('Internet Archive file', async () => { const r = await fetch(ia[0].url, { headers: { Range: 'bytes=0-15' } }); const b = new Uint8Array(await r.arrayBuffer()); const { sniffAudio } = await import('../js/core.js'); ok('Internet Archive MP3 URL serves audio (' + (sniffAudio(b) || r.headers.get('content-type')) + ')', (r.status === 200 || r.status === 206) && (!!sniffAudio(b) || /audio|mpeg/.test(r.headers.get('content-type') || ''))); });
+await step('Internet Archive collections', async () => { const c = await OL.iaCollections('netlabel ambient'); ok('Internet Archive collection (album) search (' + c.length + ')', c.length > 0 && c.every(x => x.id && x.source === 'archive')); if (c[0]) { const t = await OL.iaItemTracks(c[0].id, fetch, 50); ok('Internet Archive item metadata -> tracks (' + t.length + ')', Array.isArray(t)); } });
+let alb = null;
+await step('MusicBrainz albums', async () => { const l = await H.mbAlbums('Abbey Road Beatles'); alb = l.find(a => /abbey road/i.test(a.name)); ok('MusicBrainz release-group search finds "Abbey Road" (' + l.length + ')', !!alb, l.map(a => a.name).join('|')); });
+await step('MusicBrainz album details', async () => { const d = await H.mbAlbum(alb.id); ok('MusicBrainz album details: tracklist with durations (' + d.tracks.length + ' tracks, ' + d.year + ')', d.tracks.length >= 15 && d.tracks.every(t => t.title) && d.tracks.filter(t => t.duration > 0).length >= 15, JSON.stringify(d).slice(0, 300)); alb = d; });
+await step('Cover Art Archive', async () => { const r = await fetch(H.caaArt(alb.id, 250), { redirect: 'follow' }); const b = new Uint8Array(await r.arrayBuffer()); ok('Cover Art Archive front cover is an image (' + (r.headers.get('content-type') || '') + ', ' + b.length + ' bytes)', r.ok && /^image\//.test(r.headers.get('content-type') || '') && b.length > 1000); });
+await step('MusicBrainz artists', async () => { const a = await H.mbArtists('Ben&Ben'); ok('MusicBrainz artist search (' + a.length + ')', Array.isArray(a)); });
+await step('LRCLIB', async () => { const r = await OL.lrclibLookup({ title: 'Shape of You', artist: 'Ed Sheeran', duration: 234 }); ok('LRCLIB returns synced lyrics for a known song (exact duration match: ' + r?.exact + ')', r && r.synced && /^\[\d\d:\d\d/.test(r.text)); });
+await step('LRCLIB none', async () => { const r = await OL.lrclibLookup({ title: 'zzqx nonexistent song 93817', artist: 'nobody qq', duration: 100 }); ok('LRCLIB returns null for an unknown song (no wrong lyrics)', r === null, JSON.stringify(r)?.slice(0, 100)); });
+await step('Smart search', async () => { const s = await H.smartSearch('chill'); ok(`Smart search across providers: ${s.songs.length} songs (deduped), ${s.albums.length} albums, ${s.artists.length} artists, ${s.playlists.length} playlists, ${s.recordings.length} recordings, ${s.genres.length} genres; errors ${JSON.stringify(s.errors)}`, s.songs.length > 0 && s.albums.length > 0 && s.genres.length === 1 && new Set(s.songs.map(x => x.source)).size >= 1); });
+await step('Alternatives', async () => { const t = au.find(x => x.title.length > 3) || au[0]; const alts = await H.findAlternatives({ ...t, key: 'test', id: 'test' }); ok(`Alternative matching for "${t.title}" finds ranked candidates (${alts.length}, top score ${alts[0]?.score})`, alts.length > 0 && alts[0].score >= .45); });
+const fail = R.filter(r => !r[1]).length; console.log(`\n${R.length - fail}/${R.length} live API checks passed`); process.exit(fail ? 1 : 0);

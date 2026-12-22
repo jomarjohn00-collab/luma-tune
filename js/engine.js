@@ -9,13 +9,7 @@ export class Engine extends EventTarget {
     navigator.mediaDevices?.addEventListener?.('devicechange', () => { this.emit('devicechange'); if (this.ctx && this.ctx.state !== 'running' && !this.deck.paused) this.ctx.resume().catch(() => { }); });
     document.addEventListener?.('visibilitychange', () => { if (!document.hidden && this.ctx && this.ctx.state !== 'running' && !this.deck.paused) this.ctx.resume().catch(() => { }); });
   }
-  // v4.1.1: an optional YouTube deck (official IFrame Player, see online.js). YouTube audio never enters the Web Audio graph,
-  // so EQ / crossfade / pitch / normalisation do not apply to YouTube tracks.
-  attachYT(yt) { this.yt = yt; this.mode = 'audio';
-    yt.addEventListener('ended', () => { if (this.mode === 'yt') this.emit('ended'); }); yt.addEventListener('timeupdate', () => { if (this.mode === 'yt') this.emit('time'); });
-    yt.addEventListener('play', () => this.mode === 'yt' && this.emit('state')); yt.addEventListener('pause', () => this.mode === 'yt' && this.emit('state')); yt.addEventListener('error', e => { if (this.mode === 'yt') this.emit('error', e.detail); }); yt.addEventListener('blocked', () => this.mode === 'yt' && this.emit('blocked')); }
-  get isYT() { return this.mode === 'yt'; }
-  get deck() { return this.mode === 'yt' && this.yt ? this.yt : this.decks[this.cur]; } get other() { return this.decks[1 - this.cur]; }
+  get deck() { return this.decks[this.cur]; } get other() { return this.decks[1 - this.cur]; }
   emit(n, d) { this.dispatchEvent(new CustomEvent(n, { detail: d })); }
   _init() {
     if (this.ctx) return; const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
@@ -73,15 +67,13 @@ export class Engine extends EventTarget {
     this.dry.gain.setTargetAtTime(m === 'off' ? 1 : 0, t, .02); this.instG.gain.setTargetAtTime(m === 'instrumental' ? 1.6 : 0, t, .02); this.vocG.gain.setTargetAtTime(m === 'vocal' ? 1.8 : 0, t, .02);
   }
   async load(blobOrUrl, autoplay = true) {
-    if (typeof blobOrUrl === 'string' && blobOrUrl.startsWith('yt:')) { if (!this.yt) throw new Error('YouTube playback is not available'); this.decks.forEach(d => d.pause()); this.preloaded = null; this.fading = false; this.mode = 'yt'; this.yt.volume = this.decks[0].volume; if (this.yt.host) this.yt.host.hidden = false; await this.yt.load(blobOrUrl.slice(3), autoplay); this.emit('state'); return; }
-    if (this.mode === 'yt') { this.yt.stop(); this.mode = 'audio'; }
     this._init(); if (autoplay) await this.ctx?.resume?.(); const d = this.deck;
     if (this.url[this.cur]?.startsWith('blob:')) URL.revokeObjectURL(this.url[this.cur]);
     const u = typeof blobOrUrl === 'string' ? blobOrUrl : URL.createObjectURL(blobOrUrl); this.url[this.cur] = u;
     this.preloaded = null; this.trim[this.cur] = null; d.src = u; this._applyRate(d); this.deckGain?.[this.cur] && (this.deckGain[this.cur].gain.cancelScheduledValues(0), this.deckGain[this.cur].gain.value = 1); if (autoplay) await d.play().catch(e => { if (e?.name === 'NotAllowedError') this.emit('blocked'); else if (e?.name !== 'AbortError') this.emit('error', { code: -1, message: e?.message || String(e) }); });
   }
   async crossTo(blobOrUrl) { // overlap next track over the current one
-    if (!this.crossfade || this.deck.paused || this.mode === 'yt' || (typeof blobOrUrl === 'string' && blobOrUrl.startsWith('yt:'))) return this.load(blobOrUrl);
+    if (!this.crossfade || this.deck.paused) return this.load(blobOrUrl);
     this._init(); const old = this.cur, nu = 1 - this.cur, t = this.ctx.currentTime, d = this.crossfade; this.fading = true;
     const u = typeof blobOrUrl === 'string' ? blobOrUrl : URL.createObjectURL(blobOrUrl);
     if (this.url[nu]?.startsWith('blob:')) URL.revokeObjectURL(this.url[nu]); this.url[nu] = u;
@@ -90,21 +82,21 @@ export class Engine extends EventTarget {
     this.preloaded = null; this.trim[nu] = null; this.cur = nu; await nd.play().catch(() => { }); setTimeout(() => { this.decks[old].pause(); this.fading = false; this.emit('state'); }, d * 1000 + 80);
   }
   // Gapless (where possible): the next file is loaded into the idle deck ahead of time and started the moment the current one ends.
-  preload(blobOrUrl, id) { if (this.fading || this.mode === 'yt' || (typeof blobOrUrl === 'string' && blobOrUrl.startsWith('yt:'))) return; const nu = 1 - this.cur, nd = this.decks[nu]; const u = typeof blobOrUrl === 'string' ? blobOrUrl : URL.createObjectURL(blobOrUrl);
+  preload(blobOrUrl, id) { if (this.fading) return; const nu = 1 - this.cur, nd = this.decks[nu]; const u = typeof blobOrUrl === 'string' ? blobOrUrl : URL.createObjectURL(blobOrUrl);
     if (this.url[nu]?.startsWith('blob:')) URL.revokeObjectURL(this.url[nu]); this.url[nu] = u; nd.src = u; nd.preload = 'auto'; this._applyRate(nd); nd.load?.(); this.trim[nu] = null; this.preloaded = id; }
   async playPreloaded() { this._init(); const old = this.cur, nu = 1 - old; this.decks[old].pause(); this.cur = nu; this.preloaded = null; if (this.deckGain) { this.deckGain[nu].gain.cancelScheduledValues(0); this.deckGain[nu].gain.value = 1; } await this.ctx?.resume?.(); await this.deck.play().catch(e => { if (e?.name === 'NotAllowedError') this.emit('blocked'); }); }
   // Skip silence: trim points from analysis; seek past leading silence, end early on trailing silence.
   setTrim(tr) { this.trim[this.cur] = tr && tr.end > tr.start ? tr : null; const d = this.deck; if (this.trim[this.cur] && this.trim[this.cur].start > .25 && d.currentTime < this.trim[this.cur].start) this.seek(this.trim[this.cur].start); }
-  get effEnd() { if (this.mode === 'yt') return this.deck.duration; const t = this.trim[this.cur], d = this.deck.duration; return t && d && t.end < d - .4 ? t.end : d; }
-  _trimEnd() { if (this.mode === 'yt') return; const t = this.trim[this.cur], d = this.deck; if (!t || !d.duration || this.fading) return; if (t.end < d.duration - .4 && d.currentTime >= t.end && !d.paused) { this.trim[this.cur] = null; d.pause(); this.emit('ended'); } }
+  get effEnd() { const t = this.trim[this.cur], d = this.deck.duration; return t && d && t.end < d - .4 ? t.end : d; }
+  _trimEnd() { const t = this.trim[this.cur], d = this.deck; if (!t || !d.duration || this.fading) return; if (t.end < d.duration - .4 && d.currentTime >= t.end && !d.paused) { this.trim[this.cur] = null; d.pause(); this.emit('ended'); } }
   setTrackGain(db) { this._init(); if (this.norm) this.norm[this.cur].gain.value = Math.pow(10, (+db || 0) / 20); }
-  _maybeFade() { if (this.mode === 'yt') return; const d = this.deck, end = this.effEnd; if (this.crossfade && end && !this.fading && end - d.currentTime < this.crossfade && !this._asked) { this._asked = true; this.emit('near-end'); } if (end - d.currentTime > this.crossfade + 1) this._asked = false; }
+  _maybeFade() { const d = this.deck, end = this.effEnd; if (this.crossfade && end && !this.fading && end - d.currentTime < this.crossfade && !this._asked) { this._asked = true; this.emit('near-end'); } if (end - d.currentTime > this.crossfade + 1) this._asked = false; }
   _applyRate(d) { d.playbackRate = this.speed; d.preservesPitch = d.mozPreservesPitch = d.webkitPreservesPitch = this.keepPitch; }
   setSpeed(v, keepPitch = true) { this.speed = v; this.keepPitch = keepPitch; this.decks.forEach(d => this._applyRate(d)); }
   setEq(i, g) { this._init(); if (this.eq) this.eq[i].gain.value = g; }
   setBass(g) { this._init(); if (this.bass) this.bass.gain.value = g; } setTreble(g) { this._init(); if (this.treble) this.treble.gain.value = g; }
   setNormalize(on) { this._init(); this.compOn = on; if (this.ctx) { this.comp.threshold.value = -24; this.comp.ratio.value = 6; this.comp.knee.value = 20; this.master.gain.value = on ? 1.4 : 1; this._chain(); } }
-  setVolume(v) { this.decks.forEach(d => d.volume = v); if (this.yt) this.yt.volume = v; }
+  setVolume(v) { this.decks.forEach(d => d.volume = v); }
   setMono(on) { this._init(); if (!this.ctx) return; /* mono: downmix via channelCount */ this.master.channelCount = on ? 1 : 2; this.master.channelCountMode = 'explicit'; }
   levels() { if (!this.analyser) return null; const a = new Uint8Array(this.analyser.frequencyBinCount); this.analyser.getByteFrequencyData(a); return a; }
   play() { this._init(); this.ctx?.resume?.(); return this.deck.play(); } pause() { this.deck.pause(); }

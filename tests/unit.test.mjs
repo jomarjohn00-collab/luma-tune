@@ -91,7 +91,7 @@ test('V4 cloud sync merge: per-key last-writer-wins, tombstones, V3 payloads', (
 });
 test('V4 validators mirror the database rules', () => {
   assert.ok(c.isHexColor('#8b5cf6')); assert.ok(!c.isHexColor('purple')); assert.ok(c.isVersion('4.0.0')); assert.ok(c.isVersion('4.0.1-beta.1')); assert.ok(!c.isVersion('v4'));
-  assert.ok(c.isHttpsUrl('https://music.youtube.com')); assert.ok(!c.isHttpsUrl('javascript:alert(1)')); assert.ok(!c.isHttpsUrl('http://x.y'));
+  assert.ok(c.isHttpsUrl('https://audius.co')); assert.ok(!c.isHttpsUrl('javascript:alert(1)')); assert.ok(!c.isHttpsUrl('http://x.y'));
   assert.equal(c.semitoneRatio(12), 2); assert.ok(Math.abs(c.semitoneRatio(-12) - .5) < 1e-12); assert.equal(c.semitoneRatio(99), 4);
 });
 test('V4 i18n: Filipino with English fallback', async () => {
@@ -129,10 +129,10 @@ test('V4 pitch shift handles chords (two tones keep their interval)', () => {
 test('V4 pitch shift is fast enough for real time (>= 10x on this machine, both frame sizes)', () => {
   for (const fr of [2048, 1024]) { const x = sine(440, SR * 4); const t0 = performance.now(); shift(5, x, fr); const ms = performance.now() - t0; assert.ok(4000 / ms >= 10, `frame ${fr}: ${(4000 / ms).toFixed(1)}x real time`); }
 });
-test('package + app version are 4.5.0', () => {
-  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.5.0');
-  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.5\.0'/);
-  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.5\.0'/);
+test('package + app version are 4.6.0', () => {
+  assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.6.0');
+  assert.match(readFileSync(new URL('../js/features.js', import.meta.url), 'utf8'), /APP_VERSION = '4\.6\.0'/);
+  assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'app_version','4\.6\.0'/);
   assert.match(readFileSync(new URL('../supabase/schema.sql', import.meta.url), 'utf8'), /'owner_email', 'jomarjohn00@gmail\.com'/);
 });
 test('V4 no secrets in frontend files', () => {
@@ -143,7 +143,7 @@ test('V4 no secrets in frontend files', () => {
 import * as F from '../js/features.js';
 
 import { FIL } from '../js/i18n-fil.js';
-test('v4.5 version constant', () => { assert.equal(F.APP_VERSION, '4.5.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.5.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.5\.0/); assert.equal(JSON.parse(readFileSync(new URL('../version.json', import.meta.url))).version, '4.5.0'); });
+test('v4.6 version constant everywhere', () => { assert.equal(F.APP_VERSION, '4.6.0'); assert.equal(JSON.parse(readFileSync(new URL('../package.json', import.meta.url))).version, '4.6.0'); assert.match(readFileSync(new URL('../sw.js', import.meta.url), 'utf8'), /luma-v4\.6\.0/); const v = JSON.parse(readFileSync(new URL('../version.json', import.meta.url))); assert.equal(v.version, '4.6.0'); assert.equal(v.released, '2026-12-22'); });
 test('performance presets set every option and map to <html> classes', () => {
   for (const n of ['battery', 'balanced', 'high']) { const p = F.applyPreset(n); assert.equal(F.presetOf(p), n); F.PERF_KEYS.forEach(k => assert.ok(k in p, k)); }
   const bat = F.perfClasses(F.applyPreset('battery')); assert.ok(bat.includes('no-glass') && bat.includes('reduce-motion') && bat.includes('no-anim-bg') && bat.includes('perf-battery'));
@@ -189,91 +189,145 @@ test('every new UI string has a Filipino translation', () => {
   const missing = [...new Set([...lits, ...extra, ...notes])].filter(k => !(k in FIL)); assert.deepEqual(missing, []); assert.ok(lits.length > 300);
 });
 
-/* ---------------- v4.1.1: online catalog (Audius + YouTube), lyrics picking, sync metadata ---------------- */
+/* ---------------- online catalog (Audius + Internet Archive), lyrics picking, sync metadata ---------------- */
 import * as O from '../js/online.js';
 const fakeFetch = map => async u => { const k = Object.keys(map).find(p => String(u).includes(p)); if (!k) return { ok: false, status: 404, json: async () => ({}) }; return { ok: true, status: 200, json: async () => map[k] }; };
-test('YouTube titles are cleaned for lyrics lookup', () => {
-  assert.deepEqual(O.cleanTitle('ROSÉ &amp; Bruno Mars - APT. (Official Music Video)', 'ROSÉ'), { title: 'APT.', artist: 'ROSÉ & Bruno Mars' });
-  assert.deepEqual(O.cleanTitle("BLACKPINK - 'Shut Down' M/V", 'BLACKPINK'), { title: 'Shut Down', artist: 'BLACKPINK' });
-  assert.deepEqual(O.cleanTitle('Shape of You', 'Ed Sheeran - Topic'), { title: 'Shape of You', artist: 'Ed Sheeran' });
-  assert.deepEqual(O.cleanTitle('Song Name ft. Someone [MV]', 'ArtistVEVO'), { title: 'Song Name', artist: 'Artist' });
-  assert.equal(O.parseISODuration('PT3M5S'), 185); assert.equal(O.parseISODuration('PT1H2S'), 3602); assert.equal(O.parseISODuration('bad'), 0);
-});
-test('Audius tracks: only streamable, ungated tracks are kept; stream URL is the public API', () => {
-  const base = { id: 'abc', title: 'T', user: { name: 'U' }, duration: 200, genre: 'Pop', artwork: { '480x480': 'https://x/480.jpg' }, is_streamable: true, access: { stream: true } };
-  const t = O.auTrack(base); assert.equal(t.source, 'audius'); assert.equal(t.key, 'auabc'); assert.equal(t.url, 'https://api.audius.co/v1/tracks/abc/stream?app_name=LUMATUNE'); assert.ok(t.dlOk);
+test('Audius tracks: only streamable, ungated tracks play; only artist-enabled downloads get a download URL', () => {
+  const base = { id: 'abc', title: 'T', user: { name: 'U' }, duration: 200, genre: 'Pop', artwork: { '480x480': 'https://x/480.jpg' }, is_streamable: true, access: { stream: true, download: true } };
+  const t = O.auTrack(base); assert.equal(t.source, 'audius'); assert.equal(t.key, 'auabc'); assert.equal(t.url, 'https://api.audius.co/v1/tracks/abc/stream?app_name=LUMATUNE'); assert.equal(t.dlOk, false); assert.ok(!('dlUrl' in t), 'not downloadable unless the artist enabled it');
+  const d = O.auTrack({ ...base, is_downloadable: true }); assert.ok(d.dlOk); assert.equal(d.dlUrl, 'https://api.audius.co/v1/tracks/abc/download?app_name=LUMATUNE');
+  assert.equal(O.auTrack({ ...base, is_downloadable: true, is_download_gated: true }).dlOk, false, 'follow/purchase-gated downloads are not offered');
+  assert.equal(O.auTrack({ ...base, is_downloadable: true, access: { stream: true, download: false } }).dlOk, false);
   assert.equal(O.auTrack({ ...base, is_stream_gated: true }), null); assert.equal(O.auTrack({ ...base, is_streamable: false }), null); assert.equal(O.auTrack({ ...base, access: { stream: false } }), null); assert.equal(O.auTrack({ ...base, is_delete: true }), null);
 });
 test('Audius trending + search go through a discovered host with app_name', async () => {
   O.resetAudiusHost(); const calls = []; const f = async u => { calls.push(String(u)); if (u === O.AUDIUS_API) return { ok: true, json: async () => ({ data: ['https://node.example'] }) }; return { ok: true, json: async () => ({ data: [{ id: '1', title: 'A', user: { name: 'B' }, is_streamable: true }] }) }; };
   const l = await O.auTrending('R&B/Soul', {}, f); assert.equal(l.length, 1); assert.ok(calls[1].startsWith('https://node.example/v1/tracks/trending?genre=R%26B%2FSoul')); assert.ok(calls[1].includes('app_name=LUMATUNE')); O.resetAudiusHost();
 });
-test('YouTube search is hidden without a key and maps official API results', async () => {
-  globalThis.LUMA_CONFIG = { YT_API_KEY: '' }; assert.equal(O.ytEnabled(), false); assert.deepEqual(await O.ytSearch('x', 5, async () => { throw new Error('must not call'); }), []);
-  globalThis.LUMA_CONFIG = { YT_API_KEY: 'k' };
-  const f = fakeFetch({ '/youtube/v3/search': { items: [{ id: { videoId: 'v1' } }, { id: { videoId: 'v2' } }] }, '/youtube/v3/videos': { items: [{ id: 'v1', snippet: { title: 'ROSÉ &amp; Bruno Mars - APT. (Official Music Video)', channelTitle: 'ROSÉ', thumbnails: { high: { url: 'https://i.ytimg.com/vi/v1/hq.jpg' } } }, contentDetails: { duration: 'PT2M53S' }, status: { embeddable: true } }, { id: 'v2', snippet: { title: 'x' }, contentDetails: { duration: 'PT3M' }, status: { embeddable: false } }] } });
-  const l = await O.ytSearch('apt', 5, f); assert.equal(l.length, 1); assert.equal(l[0].title, 'APT.'); assert.equal(l[0].duration, 173); assert.equal(l[0].source, 'youtube'); assert.equal(l[0].dlOk, false); globalThis.LUMA_CONFIG = undefined;
+test('LRCLIB: matching artist + duration win; a different song is never picked', () => {
+  const A = { duration: 180, artistName: 'Ben&Ben', syncedLyrics: '[00:01.00]a', plainLyrics: 'a' }, B = { duration: 240, syncedLyrics: '[00:01.00]b' }, C = { duration: 180, plainLyrics: 'c' }, D = { duration: 181, artistName: 'Someone Else Entirely', syncedLyrics: '[00:01.00]d' };
+  assert.equal(O.pickLyrics([B, A], 181).text, '[00:01.00]a'); assert.ok(O.pickLyrics([B, A], 181).exact);
+  assert.equal(O.pickLyrics([B, C], 180).text, 'c', 'a synced result 60 s too long belongs to another recording');
+  assert.equal(O.pickLyrics([D, A], 180, 'Ben&Ben').text, '[00:01.00]a', 'wrong artist rejected'); assert.equal(O.pickLyrics([D], 180, 'Ben&Ben'), null);
+  assert.equal(O.pickLyrics([C], 180).synced, false); assert.equal(O.pickLyrics([], 1), null); assert.equal(O.pickLyrics([{ instrumental: true, plainLyrics: 'x' }], 1), null);
 });
-test('LRCLIB: synced lyrics with matching duration win, then any synced, then plain', () => {
-  const A = { duration: 180, syncedLyrics: '[00:01.00]a', plainLyrics: 'a' }, B = { duration: 240, syncedLyrics: '[00:01.00]b' }, C = { duration: 180, plainLyrics: 'c' };
-  assert.equal(O.pickLyrics([B, A], 181).text, '[00:01.00]a'); assert.ok(O.pickLyrics([B, A], 181).exact); assert.equal(O.pickLyrics([B, C], 180).text, '[00:01.00]b'); assert.equal(O.pickLyrics([C], 180).synced, false); assert.equal(O.pickLyrics([], 1), null); assert.equal(O.pickLyrics([{ instrumental: true, plainLyrics: 'x' }], 1), null);
-});
-test('LRCLIB lookup uses /api/get with duration first, then /api/search', async () => {
-  const urls = []; const f = async u => { urls.push(u); if (u.includes('/api/get')) return { ok: false, status: 404, json: async () => ({}) }; return { ok: true, json: async () => [{ duration: 173, syncedLyrics: '[00:00.50]x' }] }; };
-  const r = await O.lrclibLookup({ source: 'youtube', rawTitle: 'ROSÉ & Bruno Mars - APT. (Official Music Video)', title: 'APT.', artist: 'ROSÉ & Bruno Mars', duration: 173 }, f);
+test('LRCLIB lookup uses /api/get with artist + duration first, then /api/search', async () => {
+  const urls = []; const f = async u => { urls.push(u); if (u.includes('/api/get')) return { ok: false, status: 404, json: async () => ({}) }; return { ok: true, json: async () => [{ duration: 173, artistName: 'ROSÉ & Bruno Mars', syncedLyrics: '[00:00.50]x' }] }; };
+  const r = await O.lrclibLookup({ source: 'audius', title: 'APT.', artist: 'ROSÉ & Bruno Mars', duration: 173 }, f);
   assert.ok(urls[0].includes('/api/get?track_name=APT.&artist_name=ROS%C3%89%20%26%20Bruno%20Mars&duration=173')); assert.ok(urls[1].includes('/api/search')); assert.ok(r.synced && r.exact);
+  assert.equal(O.lrcQuery({ title: 'X', artist: 'Audius artist', duration: 10.4 }).artist, '', 'placeholder artists are not sent');
 });
-test('online track metadata merges for sync and rejects bad records', () => {
+test('online track metadata merges for sync and rejects bad or retired records', () => {
   const a = { id: 'au1', key: 'au1', source: 'audius', title: 'x', url: 'https://api.audius.co/v1/tracks/1/stream?app_name=LUMATUNE', added: 1, blob: 'BLOB' }, b = { ...a, title: 'newer', added: 2 };
-  const m = O.mergeOnline([a], [b, { key: 'zz', source: 'audius' }, { key: 'au2', source: 'audius', url: 'https://evil.example/x' }, { key: 'yt9', source: 'youtube', ytId: '9', title: 'y' }]);
-  assert.equal(m.length, 2); assert.equal(m.find(x => x.key === 'au1').title, 'newer'); assert.ok(!('blob' in m[0])); assert.ok(m.some(x => x.key === 'yt9'));
+  const m = O.mergeOnline([a], [b, { key: 'zz', source: 'audius' }, { key: 'au2', source: 'audius', url: 'https://evil.example/x' }, { key: 'yt9', source: 'retired-video', title: 'y' }]);
+  assert.equal(m.length, 1); assert.equal(m[0].title, 'newer'); assert.ok(!('blob' in m[0])); assert.ok(!m.some(x => x.key === 'yt9'));
+  const dl = O.mergeOnline([{ ...a, dlOk: true, dlUrl: 'https://api.audius.co/v1/tracks/1/download?app_name=LUMATUNE' }])[0]; assert.ok(dl.dlOk && dl.dlUrl.includes('/download?'));
+  const fake = O.mergeOnline([{ ...a, dlOk: true, dlUrl: 'https://evil.example/file.mp3' }])[0]; assert.equal(fake.dlOk, false, 'a download URL that is not the provider API is dropped'); assert.ok(!fake.dlUrl);
 });
-test('genre chips use exact Audius genre names', () => { const g = Object.fromEntries(O.GENRES.map(x => [x.id, x.au || null])); assert.equal(g.rnb, 'R&B/Soul'); assert.equal(g.hiphop, 'Hip-Hop/Rap'); assert.equal(g.lofi, 'Lo-Fi'); assert.equal(g.opm, null); assert.ok(O.GENRES.every(x => x.yt)); });
-test('no iTunes previews remain', () => { for (const f of ['../js/app.js', '../js/online.js', '../js/i18n-fil.js']) assert.ok(!/itunes/i.test(readFileSync(new URL(f, import.meta.url), 'utf8')), f); });
-
-/* ---------------- v4.2.0: YouTube Music first (official Data API only), shelves, quota ---------------- */
-test('14 genre + mood chips, each with YouTube shelves and an Audius source', () => {
+test('14 genre + mood chips, each with an Audius source and an Internet Archive subject', () => {
   assert.deepEqual(O.GENRES.map(g => g.id), ['pop', 'rnb', 'rock', 'hiphop', 'electronic', 'lofi', 'acoustic', 'opm', 'christmas', 'chill', 'workout', 'party', 'sad', 'focus']);
-  for (const g of O.GENRES) { assert.ok(Array.isArray(g.yt) && g.yt.length >= 1, g.id); assert.ok(g.au || g.auQuery, g.id); assert.ok(['genre', 'mood'].includes(g.kind)); }
+  for (const g of O.GENRES) { assert.ok(g.au || g.auQuery, g.id); assert.ok(g.ia, g.id); assert.ok(['genre', 'mood'].includes(g.kind)); }
+  const gm = Object.fromEntries(O.GENRES.map(x => [x.id, x.au || null])); assert.equal(gm.rnb, 'R&B/Soul'); assert.equal(gm.hiphop, 'Hip-Hop/Rap'); assert.equal(gm.lofi, 'Lo-Fi'); assert.equal(gm.opm, null);
   assert.equal(O.genreById('opm').label, 'OPM'); assert.equal(O.genreById('nope'), null);
 });
-test('mostPopular chart costs one call and maps tracks; non-embeddable and too-long videos are dropped', async () => {
-  globalThis.LUMA_CONFIG = { YT_API_KEY: 'k' }; O.resetYTQuota(); const urls = [];
-  const f = async u => { urls.push(String(u)); return { ok: true, json: async () => ({ items: [{ id: 'a1', snippet: { title: 'Artist - Song (Official Video)', channelTitle: 'ArtistVEVO' }, contentDetails: { duration: 'PT3M10S' }, status: { embeddable: true } }, { id: 'a2', snippet: { title: 'x' }, contentDetails: { duration: 'PT3M' }, status: { embeddable: false } }, { id: 'a3', snippet: { title: '10 hour mix' }, contentDetails: { duration: 'PT10H' }, status: { embeddable: true } }] }) }; };
-  const l = await O.ytChart('PH', 10, f); assert.equal(urls.length, 1); assert.ok(urls[0].includes('chart=mostPopular') && urls[0].includes('videoCategoryId=10') && urls[0].includes('regionCode=PH'));
-  assert.equal(l.length, 1); assert.equal(l[0].title, 'Song'); assert.equal(l[0].artist, 'Artist'); assert.equal(l[0].artwork, 'https://i.ytimg.com/vi/a1/mqdefault.jpg'); globalThis.LUMA_CONFIG = undefined;
+test('no iTunes previews remain', () => { for (const f of ['../js/app.js', '../js/online.js', '../js/hub.js', '../js/i18n-fil.js']) assert.ok(!/itunes/i.test(readFileSync(new URL(f, import.meta.url), 'utf8')), f); });
+
+/* ---------------- v4.6: YouTube removed completely ---------------- */
+test('v4.6: no YouTube integration remains in the shipped app, scripts or build', () => {
+  const files = ['index.html', 'config.js', 'sw.js', 'manifest.webmanifest', 'package.json', '.env.example', 'css/styles.css', 'js/app.js', 'js/online.js', 'js/hub.js', 'js/engine.js', 'js/admin.js', 'js/core.js', 'js/features.js', 'js/i18n.js', 'js/i18n-fil.js', 'js/icons.js', 'js/cloud.js', 'js/db.js',
+    'scripts/android-assets.mjs', 'scripts/android-version.mjs', 'scripts/android-native.mjs', '.github/workflows/android.yml', '.github/workflows/pages.yml', 'native/android/LumaNativePlugin.java', 'native/android/DownloadWorker.java', 'PRIVACY.md'];
+  for (const f of files) { const t = readFileSync(new URL('../' + f, import.meta.url), 'utf8'); assert.doesNotMatch(t, /youtube|youtu\.be|ytimg|iframe_api|YT_API_KEY|ytbox|YTDeck|yt-shelves/i, f); }
+  for (const f of ['yt-shelves.json', 'scripts/yt-shelves.mjs']) assert.throws(() => readFileSync(new URL('../' + f, import.meta.url)), f + ' must be deleted');
+  assert.ok(!('ytEnabled' in O) && !('YTDeck' in O) && !('ytSearch' in O));
 });
-test('a quotaExceeded 403 pauses live YouTube calls until the quota resets', async () => {
-  globalThis.LUMA_CONFIG = { YT_API_KEY: 'k' }; O.resetYTQuota(); let n = 0;
-  const f = async () => { n++; return { ok: false, status: 403, json: async () => ({ error: { errors: [{ reason: 'quotaExceeded' }] } }) }; };
-  await assert.rejects(O.ytSearch('x', 5, f), e => e.quota === true); assert.ok(O.ytQuotaHit());
-  await assert.rejects(O.ytChart('PH', 5, f), e => e.quota === true); assert.equal(n, 1, 'no second network call while the quota is used up');
-  O.resetYTQuota(); assert.ok(!O.ytQuotaHit()); globalThis.LUMA_CONFIG = undefined;
-  const now = Date.UTC(2026, 11, 22, 3, 0); const m = O.nextPacificMidnight(now); assert.ok(m > now && m - now <= 24 * 36e5); assert.equal(new Date(m).getUTCHours(), 8); // 00:00 PST = 08:00 UTC
+
+/* ---------------- v4.6: Luma Music Hub ---------------- */
+import * as H from '../js/hub.js';
+const au = (id, title, artist, duration, extra = {}) => O.auTrack({ id, title, user: { name: artist }, duration, is_streamable: true, access: { stream: true, download: true }, ...extra });
+const ia = (id, title, artist, duration) => ({ id: 'ia' + id, key: 'ia' + id, source: 'archive', title, artist, duration, album: 'Live EP', url: `https://archive.org/download/x${id}/a.mp3`, dlUrl: `https://archive.org/download/x${id}/a.mp3`, dlOk: true, license: 'http://creativecommons.org/licenses/by/3.0/' });
+test('hub: version tags are detected (remix, cover, live, acoustic, instrumental, sped up)', () => {
+  assert.deepEqual(H.versionOf('Song (Remix)'), ['remix']); assert.deepEqual(H.versionOf('Song - Live at Wembley'), ['live']); assert.deepEqual(H.versionOf('Song (Acoustic Cover)'), ['cover', 'acoustic']);
+  assert.deepEqual(H.versionOf('Song [Instrumental]'), ['instrumental']); assert.deepEqual(H.versionOf('Song (sped up)'), ['speed']); assert.deepEqual(H.versionOf('Liveliness'), []);
 });
-test('deploy-time shelves round-trip through the compact format and reject bad IDs', () => {
-  const t = { ytId: 'abcDEF12345', rawTitle: 'Ben&Ben - Lifetime (Official Music Video)', channel: 'Ben&Ben', duration: 245 };
-  const j = { built: 5, charts: { PH: [O.ytLite(t), { i: '<script>' }] }, genres: { opm: [{ title: 'OPM right now', tracks: [O.ytLite(t)] }, { title: 'empty', tracks: [] }] } };
-  const s = O.shelvesFrom(j); assert.equal(s.built, 5); assert.equal(s.charts.PH.length, 1); assert.equal(s.charts.PH[0].title, 'Lifetime'); assert.equal(s.charts.PH[0].duration, 245); assert.equal(s.charts.PH[0].source, 'youtube');
-  assert.equal(s.genres.opm.length, 1); assert.deepEqual(O.shelvesFrom(null), { built: 0, charts: {}, genres: {} });
+test('hub: matchScore — same recording is strict; remix / cover / wrong artist / wrong length are not', () => {
+  const tgt = { title: 'Kahel na Langit', artist: 'Maki', duration: 230 };
+  const same = H.matchScore(tgt, { title: 'Kahel Na Langit', artist: 'Maki', duration: 232 }); assert.ok(same.strict && same.score > .9, JSON.stringify(same));
+  const feat = H.matchScore(tgt, { title: 'Kahel na Langit (feat. X)', artist: 'Maki feat. X', duration: 229 }); assert.ok(feat.strict, JSON.stringify(feat));
+  const remix = H.matchScore(tgt, { title: 'Kahel na Langit (Remix)', artist: 'Maki', duration: 230 }); assert.ok(!remix.strict); assert.deepEqual(remix.flags, ['remix']); assert.ok(remix.score < same.score);
+  const cover = H.matchScore(tgt, { title: 'Kahel na Langit (cover)', artist: 'Someone', duration: 228 }); assert.ok(!cover.strict && cover.flags.includes('cover'));
+  const len = H.matchScore(tgt, { title: 'Kahel na Langit', artist: 'Maki', duration: 300 }); assert.ok(!len.strict);
+  const other = H.matchScore(tgt, { title: 'Different Song', artist: 'Other', duration: 230 }); assert.ok(other.score < .45);
 });
-test('shelf filter drops compilations and hour-long mixes', () => {
-  for (const x of ['Top 10 Most Played Pop Songs', 'lofi hip hop radio 24/7', 'OPM Nonstop Love Songs', 'Best of 2026 Mix', 'Song (Slowed + Reverb)', '3 Hours Christmas Playlist']) assert.ok(O.isCompilation(x), x);
-  for (const x of ['Ben&Ben - Lifetime (Official Music Video)', 'Wham! - Last Christmas', 'Maki - Kahel na Langit']) assert.ok(!O.isCompilation(x), x);
+test('hub: dedupe merges the same song across providers, keeps versions apart, prefers a downloadable primary', () => {
+  const a1 = au('1', 'Lifetime', 'Ben&Ben', 245), a2 = au('2', 'Lifetime (Live)', 'Ben&Ben', 260), i1 = ia('1', 'Lifetime', 'Ben&Ben', 246), i2 = ia('2', 'Other', 'Ben&Ben', 100);
+  const d = H.dedupe([a1, a2, i1, i2], ['audius', 'archive']); assert.equal(d.length, 3);
+  const life = d.find(x => H.norm(x.title) === 'lifetime'); assert.equal(life.source, 'archive', 'downloadable copy becomes primary'); assert.equal(life.alts.length, 1); assert.equal(life.alts[0].source, 'audius');
+  assert.ok(d.some(x => x.title === 'Lifetime (Live)'), 'live version stays separate');
+  const d2 = H.dedupe([au('3', 'Lifetime', 'Ben&Ben', 245, { is_downloadable: true }), i1]); assert.equal(d2[0].source, 'audius', 'preferred provider stays primary when both can be downloaded');
 });
-test('search options build an official search.list request (category Music, embeddable, region)', async () => {
-  globalThis.LUMA_CONFIG = { YT_API_KEY: 'k' }; O.resetYTQuota(); const urls = [];
-  const f = async u => { urls.push(String(u)); return { ok: true, json: async () => (String(u).includes('/search') ? { items: [{ id: { videoId: 'v1' }, snippet: { title: 'Top 10 hits' } }, { id: { videoId: 'v2' }, snippet: { title: 'A - B' } }] } : { items: [{ id: 'v2', snippet: { title: 'A - B', channelTitle: 'A' }, contentDetails: { duration: 'PT3M' }, status: { embeddable: true } }] }) }; };
-  const l = await O.ytSearch('', 10, f, { order: 'viewCount', topic: '/m/064t9', days: 30, shelf: true });
-  assert.ok(urls[0].includes('videoCategoryId=10') && urls[0].includes('videoEmbeddable=true') && urls[0].includes('order=viewCount') && urls[0].includes('topicId=%2Fm%2F064t9') && urls[0].includes('publishedAfter='));
-  assert.ok(urls[1].includes('id=v2') && !urls[1].includes('v1'), 'compilation filtered before the videos call'); assert.equal(l.length, 1); globalThis.LUMA_CONFIG = undefined;
+test('hub: provider interface — metadata-only MusicBrainz never offers audio or downloads; URLs are never invented', () => {
+  for (const p of Object.values(H.PROVIDERS)) for (const k of ['id', 'name', 'badge', 'search', 'streamUrl', 'canDownload', 'downloadUrl', 'metadata']) assert.ok(k in p, p.id + '.' + k);
+  const mb = H.PROVIDERS.musicbrainz; assert.equal(mb.audio, false); assert.equal(mb.streamUrl({}), null); assert.equal(mb.canDownload({ dlOk: true, dlUrl: 'https://x' }), false); assert.equal(mb.downloadUrl({}), null);
+  assert.equal(H.canDownload(au('1', 'A', 'B', 100)), false); assert.equal(H.downloadUrl(au('1', 'A', 'B', 100)), null);
+  assert.equal(H.downloadUrl(au('1', 'A', 'B', 100, { is_downloadable: true })), 'https://api.audius.co/v1/tracks/1/download?app_name=LUMATUNE');
+  assert.equal(H.canDownload({ source: 'audius', dlOk: true, url: 'https://api.audius.co/v1/tracks/1/stream?app_name=LUMATUNE' }), false, 'a stream URL is not a download URL');
+  assert.equal(H.canDownload({ ...ia('1', 'A', 'B', 1), dlUrl: 'https://evil.example/a.mp3', url: 'https://evil.example/a.mp3' }), false);
+  assert.equal(H.canDownload({ source: 'musicbrainz', dlOk: true }), false); assert.equal(H.canDownload({ source: 'retired', dlOk: true, dlUrl: 'https://x' }), false);
 });
-test('no unofficial YouTube sources anywhere (Innertube, Invidious, Piped, ytdl, NewPipe)', () => {
-  for (const f of ['../js/app.js', '../js/online.js', '../js/engine.js', '../scripts/yt-shelves.mjs']) { const t = readFileSync(new URL(f, import.meta.url), 'utf8'); assert.ok(!/youtubei\/v1|innertube|invidious|pipedapi|piped\.video|ytdl|newpipe|googlevideo\.com/i.test(t), f); }
+test('hub: Internet Archive rights — access-restricted / stream-only items and private files are skipped', () => {
+  const meta = { metadata: { identifier: 'n1', title: 'EP', creator: 'A', licenseurl: 'https://creativecommons.org/licenses/by/4.0/' }, files: [{ name: '01.mp3', format: 'VBR MP3', length: '200', size: '3000000' }, { name: '02.mp3', format: 'VBR MP3', length: '200', private: 'true' }] };
+  const l = O.iaFiles(meta); assert.equal(l.length, 1); assert.equal(l[0].dlUrl, 'https://archive.org/download/n1/01.mp3'); assert.equal(l[0].size, 3000000);
+  assert.equal(O.iaFiles({ ...meta, metadata: { ...meta.metadata, 'access-restricted-item': 'true' } }).length, 0);
+  assert.equal(O.iaFiles({ ...meta, metadata: { ...meta.metadata, collection: ['stream_only'] } }).length, 0);
+  assert.equal(O.iaFiles({ ...meta, is_dark: true }).length, 0);
 });
-test('committed yt-shelves.json is valid and covers most genres', () => {
-  const j = JSON.parse(readFileSync(new URL('../yt-shelves.json', import.meta.url), 'utf8')); const s = O.shelvesFrom(j);
-  assert.ok(Object.keys(s.genres).length >= 12); assert.ok((s.charts.PH || []).length >= 10);
+const hubFetch = (map, calls = []) => async (u, o) => { calls.push({ u: String(u), o }); const k = Object.keys(map).find(p => String(u).includes(p)); if (!k) return { ok: false, status: 404, json: async () => ({}) }; const v = typeof map[k] === 'function' ? map[k](String(u)) : map[k]; if (v && v.__status) return { ok: false, status: v.__status, json: async () => ({}) }; return { ok: true, status: 200, json: async () => v }; };
+test('hub: MusicBrainz requests are throttled to ~1/s, identify LUMA TUNE in the User-Agent and retry 503', async () => {
+  H.resetMb(); const calls = []; let n503 = 1;
+  const f = hubFetch({ '/release-group?query': () => (n503-- > 0 ? { __status: 503 } : { 'release-groups': [{ id: 'rg1', title: 'Abbey Road', score: 100, 'primary-type': 'Album', 'first-release-date': '1969-09-26', 'artist-credit': [{ name: 'The Beatles' }] }] }) }, calls);
+  const t0 = Date.now(); const a = await H.mbAlbums('abbey road', f); const a2 = await H.mbAlbums('abbey road 2', f); const dt = Date.now() - t0;
+  assert.equal(a[0].name, 'Abbey Road'); assert.equal(a[0].by, 'The Beatles'); assert.equal(a[0].year, '1969'); assert.equal(a[0].art, 'https://coverartarchive.org/release-group/rg1/front-250'); assert.equal(a[0].source, 'musicbrainz');
+  assert.equal(calls.length, 3, 'one 503 retried'); assert.ok(calls.every(c => c.o.headers['User-Agent'].startsWith('LumaTune/4.6.0 (')), 'User-Agent with contact URL'); assert.ok(calls.every(c => c.u.includes('fmt=json')));
+  assert.ok(dt >= 2000, 'three requests are spaced >= 1 s apart (took ' + dt + ' ms)'); assert.ok(a2.length === 1);
+});
+test('hub: MusicBrainz album details -> official earliest release -> tracklist with durations', async () => {
+  H.resetMb();
+  const f = hubFetch({ '/release-group/rg1': { id: 'rg1', title: 'EP', 'primary-type': 'EP', 'first-release-date': '2020', 'artist-credit': [{ name: 'A', joinphrase: ' & ' }, { name: 'B' }], releases: [{ id: 'r2', status: 'Official', date: '2021-01-01' }, { id: 'r1', status: 'Official', date: '2020-05-01' }, { id: 'r0', status: 'Bootleg', date: '2019' }] },
+    '/release/r1': { date: '2020-05-01', media: [{ position: 1, tracks: [{ position: 1, title: 'One', length: 201000, recording: { id: 'm1' } }, { position: 2, title: 'Two', length: 99500, recording: { id: 'm2' }, 'artist-credit': [{ name: 'A' }, { name: 'C', joinphrase: '' }] }] }] } });
+  const d = await H.mbAlbum('rg1', f); assert.equal(d.releaseId, 'r1'); assert.equal(d.by, 'A & B'); assert.equal(d.tracks.length, 2); assert.deepEqual(d.tracks.map(t => [t.title, t.duration]), [['One', 201], ['Two', 100]]); assert.equal(d.art, 'https://coverartarchive.org/release-group/rg1/front-500');
+  assert.equal(H.pickRelease([]), null);
+});
+const auSearchResp = l => ({ data: l });
+test('hub: smart search runs every provider, merges duplicates, isolates a failing provider', async () => {
+  O.resetAudiusHost(); H.resetMb();
+  const f = hubFetch({ 'api.audius.co/v1/tracks/search': auSearchResp([{ id: '1', title: 'Lifetime', user: { name: 'Ben&Ben' }, duration: 245, is_streamable: true }]), 'api.audius.co/v1/users/search': auSearchResp([{ id: 'u1', name: 'Ben&Ben', track_count: 3 }]), 'api.audius.co/v1/playlists/search': auSearchResp([{ id: 'p1', playlist_name: 'OPM', track_count: 4, user: { name: 'x' } }, { id: 'p2', playlist_name: 'Pagtingin', is_album: true, track_count: 8, user: { name: 'Ben&Ben' } }]),
+    'api.audius.co': { data: ['https://api.audius.co'] }, 'advancedsearch.php': { __status: 503 }, 'musicbrainz.org/ws/2/release-group': { 'release-groups': [{ id: 'rg', title: 'Limasawa Street', score: 99, 'primary-type': 'Album', 'artist-credit': [{ name: 'Ben&Ben' }] }] }, 'musicbrainz.org/ws/2/artist': { artists: [{ id: 'a1', name: 'Ben&Ben', score: 100 }] } });
+  const r = await H.smartSearch('ben&ben opm', { f }); assert.equal(r.songs.length, 1); assert.equal(r.songs[0].source, 'audius'); assert.ok(r.errors.archive, 'archive failure reported, not thrown');
+  assert.deepEqual(r.albums.map(a => a.source), ['musicbrainz', 'audius']); assert.equal(r.playlists.length, 1); assert.equal(r.artists.length, 2); assert.deepEqual(r.genres.map(g => g.id), ['opm']);
+  assert.deepEqual(H.matchGenres('opm').map(g => g.id), ['opm']); assert.equal((await H.smartSearch('x')).songs.length, 0);
+  const off = await H.smartSearch('ben', { f, enabled: { audius: false, archive: false, musicbrainz: false } }); assert.equal(off.songs.length, 0);
+});
+test('hub: alternative matching ranks exact matches first, flags remixes and never auto-picks a loose match', async () => {
+  O.resetAudiusHost();
+  const f = hubFetch({ 'api.audius.co/v1/tracks/search': auSearchResp([{ id: 'r', title: 'Lifetime (Remix)', user: { name: 'Ben&Ben' }, duration: 250, is_streamable: true, is_downloadable: true }, { id: 'e', title: 'Lifetime', user: { name: 'Ben&Ben' }, duration: 246, is_streamable: true, is_downloadable: true }, { id: 'n', title: 'Lifetime', user: { name: 'Ben&Ben' }, duration: 245, is_streamable: true }]), 'api.audius.co': { data: ['https://api.audius.co'] } });
+  const l = await H.findAlternatives({ id: 'x', key: 'x', title: 'Lifetime', artist: 'Ben&Ben', duration: 245 }, { f, enabled: { archive: false } });
+  assert.ok(l[0].strict); assert.equal(l.find(a => a.track.title.includes('Remix')).strict, false); assert.deepEqual(l.find(a => a.track.title.includes('Remix')).flags, ['remix']);
+  assert.equal(H.bestStrict(l).track.auId, 'e', 'auto-match picks the strict AND downloadable copy'); assert.equal(H.bestStrict(l.filter(a => !a.strict)), null);
+  const none = await H.findAlternatives({ id: 'y', key: 'y', title: 'zzzz unknown', artist: 'nobody', duration: 10 }, { f, enabled: { archive: false } }); assert.equal(none.length, 0);
+});
+test('hub: album resolution matches each track on its own; unmatched tracks do not block the rest', async () => {
+  O.resetAudiusHost();
+  const f = hubFetch({ 'api.audius.co/v1/tracks/search': u => auSearchResp(u.includes('One') ? [{ id: '1', title: 'One', user: { name: 'A' }, duration: 200, is_streamable: true, is_downloadable: true }] : []), 'api.audius.co': { data: ['https://api.audius.co'] } });
+  const out = await H.resolveAlbum({ name: 'EP', by: 'A', tracks: [{ n: 1, title: 'One', artist: 'A', duration: 201 }, { n: 2, title: 'Two', artist: 'A', duration: 100 }] }, { f, enabled: { archive: false } });
+  assert.equal(out.length, 2); assert.equal(out[0].match.auId, '1'); assert.ok(H.canDownload(out[0].match)); assert.equal(out[1].match, null);
+});
+test('v4.6 Android native layer: plugin registered, WorkManager wired, data-sync foreground service, verification before success', () => {
+  const java = n => readFileSync(new URL('../native/android/' + n, import.meta.url), 'utf8');
+  assert.match(java('MainActivity.java'), /registerPlugin\(LumaNativePlugin\.class\);\s*super\.onCreate/);
+  const p = java('LumaNativePlugin.java'); for (const m of ['download', 'pause', 'cancel', 'status', 'remove', 'storage', 'setPlaybackLock', 'requestNotifications']) assert.match(p, new RegExp('public void ' + m + '\\(PluginCall'), m);
+  const w = java('DownloadWorker.java'); assert.match(w, /FOREGROUND_SERVICE_TYPE_DATA_SYNC/); assert.match(w, /Range/); assert.match(w, /sniff\(part\)/); assert.match(w, /part\.length\(\) != total/); assert.doesNotMatch(w, /getContentLengthLong\(\)/, 'API 24+ call would break minSdk 22');
+  const s = readFileSync(new URL('../scripts/android-native.mjs', import.meta.url), 'utf8'); assert.match(s, /androidx\.work:work-runtime/); assert.match(s, /FOREGROUND_SERVICE_DATA_SYNC/); assert.match(s, /SystemForegroundService/);
+  assert.match(readFileSync(new URL('../.github/workflows/android.yml', import.meta.url), 'utf8'), /node scripts\/android-native\.mjs/);
 });
 
 /* ---------------- v4.4 ---------------- */

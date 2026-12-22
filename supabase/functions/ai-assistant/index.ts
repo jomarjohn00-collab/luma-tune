@@ -27,7 +27,7 @@ Deno.serve(async (req) => {
   let body: { prompt?: unknown; library?: unknown }; try { body = await req.json(); } catch { return json({ error: 'Invalid JSON' }, 400); }
   const prompt = body.prompt; if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 500) return json({ error: 'Invalid prompt' }, 400);
   const library = Array.isArray(body.library) ? body.library.slice(0, 200).map((t: Record<string, unknown>) => ({ title: String(t?.title ?? '').slice(0, 120), artist: String(t?.artist ?? '').slice(0, 120), album: String(t?.album ?? '').slice(0, 120) })) : [];
-  const sys = 'You are LUMA, the music assistant inside the LUMA TUNE app. Reply ONLY with JSON: {"reply":string,"action":null|{"type":"play"|"make-playlist"|"search"|"recommend","query":string}}. Only suggest songs from the provided library. Never claim to stream or download from YouTube or other services.'
+  const sys = 'You are LUMA, the music assistant inside the LUMA TUNE app. Reply ONLY with JSON: {"reply":string,"action":null|{"type":"play"|"make-playlist"|"search"|"recommend","query":string}}. Only suggest songs from the provided library. Never claim to stream or download from services LUMA TUNE does not support.'
     + (cfg.ai_system_prompt ? '\nOwner instructions: ' + String(cfg.ai_system_prompt).slice(0, 2000) : '');
   let r: Response;
   try {
