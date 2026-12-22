@@ -22,6 +22,9 @@ if not (MEDIA / 'a.mp3').exists():
 M = str(MEDIA) + '/'
 res, errs = [], []
 
+def lyrmenu(pg, a):  # v4.7: lyrics tools live in the lyrics menu sheet
+    pg.click('#player [data-a=lyrmenu]'); pg.wait_for_timeout(150); pg.click(f'#sheet [data-a={a}]'); pg.wait_for_timeout(150)
+
 def check(name, cond, extra=''):
     res.append((name, bool(cond))); print(('PASS ' if cond else 'FAIL ') + name, '' if cond else extra, flush=True)
 
@@ -150,7 +153,7 @@ with sync_playwright() as p:
     st = ev(pg, '({p:!__luma.eng.deck.paused,t:__luma.eng.deck.currentTime})'); check('playback starts', st['p'] and st['t'] > 0.3, st)
     check('mini player visible', pg.locator('#mini').is_visible())
     pg.click('#mini-meta b'); pg.wait_for_timeout(400); check('full-screen player opens', pg.locator('#player').is_visible())
-    check('Now Playing screen: header + source, share/like/more, thick seek, queue/sleep/lyrics row', 'Now Playing' in pg.inner_text('#player .ptitle') and 'Songs' in pg.inner_text('#player .ptitle') and pg.locator('#player .pacts .sq').count() == 3 and pg.locator('#player .seek.xp #seek').count() == 1 and pg.locator('#player .pbottom > *').count() == 3, pg.inner_text('#player .ptitle')); shot('player')
+    check('Now Playing screen: header + source, share/like/more, thick seek, queue/sleep/lyrics row', 'Now Playing' in pg.inner_text('#player .ptitle') and 'Songs' in pg.inner_text('#player .ptitle') and pg.locator('#player .pacts .sq').count() == 3 and pg.locator('#player .seek.xp #seek').count() == 1 and pg.locator('#player .pbottom > *').count() == 4 and pg.locator('#player .pbottom [data-a=karaoke]').count() == 1, pg.inner_text('#player .ptitle')); shot('player')
     pg.click('#pp'); pg.wait_for_timeout(200); check('pause works', ev(pg, '__luma.eng.deck.paused')); pg.click('#pp'); pg.wait_for_timeout(300)
     pg.click('#player [data-a=next]'); pg.wait_for_timeout(700); check('next changes track', ev(pg, '__luma.S.qi') == 1)
     pg.click('#player [data-a=shuffle]'); check('shuffle toggles', ev(pg, '__luma.S.shuffle')); pg.click('#player [data-a=shuffle]')
@@ -160,27 +163,27 @@ with sync_playwright() as p:
     check('player volume slider sets audio volume', abs(ev(pg, '__luma.eng.deck.volume') - .4) < .01)
     pg.click('#player [data-a=mute]'); check('mute', ev(pg, '__luma.eng.deck.volume') == 0); pg.click('#player [data-a=mute]'); check('unmute restores volume', abs(ev(pg, '__luma.eng.deck.volume') - .4) < .01)
     # ---------------- lyrics ----------------
-    pg.click('#player [data-a=editlyrics]'); pg.fill('#lyrta', '[00:00.50]First line\n[00:03.00]Second line\n[00:06.00]Third'); pg.click('[data-a=savelyr]'); pg.wait_for_timeout(300)
+    lyrmenu(pg, 'editlyrics'); pg.fill('#lyrta', '[00:00.50]First line\n[00:03.00]Second line\n[00:06.00]Third'); pg.click('[data-a=savelyr]'); pg.wait_for_timeout(300)
     check('lyrics render 3 lines', pg.locator('#lyr p').count() == 3); check('Apple-style lyrics view: blurred artwork background, artist chip, -remaining time, volume row', ev(pg, "document.querySelector('#player').classList.contains('lyrmode')") and pg.locator('#player .pbg.lyrbg').count() == 1 and pg.locator('#lyr .achip').count() == 1 and pg.inner_text('#tdur').startswith('-') and pg.locator('#player .vrow [data-set=vol]').count() == 1)
     ev(pg, '__luma.eng.seek(3.2)'); pg.wait_for_timeout(900); shot('lyrics')
     pg.locator('#lyr p').nth(2).click(); pg.wait_for_timeout(300); check('tap a lyric line to seek', abs(ev(pg, '__luma.eng.deck.currentTime') - 6) < .8, ev(pg, '__luma.eng.deck.currentTime')); ev(pg, '__luma.eng.seek(3.2)'); pg.wait_for_timeout(700)
     check('current line highlighted', pg.locator('#lyr p.on').count() == 1 and 'Second' in pg.locator('#lyr p.on').inner_text(), pg.locator('#lyr p.on').all_inner_texts())
     check('line-synced lyrics are NOT labelled word-by-word', 'Line-synced' in pg.inner_text('#player') and 'Word-by-word synced' not in pg.inner_text('#player'))
     # word-by-word (Enhanced LRC)
-    pg.click('#player [data-a=editlyrics]'); pg.fill('#lyrta', '[00:00.00]<00:00.00>Word <00:01.00>by <00:02.00>word <00:03.00>sync\n[00:05.00]<00:05.00>Next <00:05.50>line'); pg.click('[data-a=savelyr]'); pg.wait_for_timeout(200)
+    lyrmenu(pg, 'editlyrics'); pg.fill('#lyrta', '[00:00.00]<00:00.00>Word <00:01.00>by <00:02.00>word <00:03.00>sync\n[00:05.00]<00:05.00>Next <00:05.50>line'); pg.click('[data-a=savelyr]'); pg.wait_for_timeout(200)
     ev(pg, '__luma.eng.seek(1.3)'); pg.wait_for_timeout(500); sung1 = pg.locator('#lyr p.on .w.sung, #lyr p.on .w.cur').count()
     ev(pg, '__luma.eng.seek(3.2)'); pg.wait_for_timeout(500); sung2 = pg.locator('#lyr p.on .w.sung, #lyr p.on .w.cur').count()
     check('word-by-word highlighting follows word timestamps', sung1 == 2 and sung2 == 4, (sung1, sung2))
     check('word-synced lyrics labelled as such', 'Word-by-word synced' in pg.inner_text('#player'))
     # manual correction: offset shift
-    pg.click('#player [data-a=editlyrics]'); pg.click('[data-a=lyrshift][data-v="0.5"]'); check('lyrics timing shift (+0.5 s) applied in editor', pg.input_value('#lyrta').startswith('[00:00.50]<00:00.50>Word'), pg.input_value('#lyrta')[:40])
+    lyrmenu(pg, 'editlyrics'); pg.click('[data-a=lyrshift][data-v="0.5"]'); check('lyrics timing shift (+0.5 s) applied in editor', pg.input_value('#lyrta').startswith('[00:00.50]<00:00.50>Word'), pg.input_value('#lyrta')[:40])
     # tap-to-sync
     pg.fill('#lyrta', 'Alpha\nBeta\nGamma'); pg.click('[data-a=tapsync]'); pg.wait_for_timeout(300); pg.click('#tapstamp'); pg.wait_for_timeout(600); pg.click('#tapstamp'); pg.click('[data-a=tapdone]'); pg.wait_for_timeout(300)
     lyr = ev(pg, '__luma.S.queue[__luma.S.qi].lyrics'); check('tap-to-sync creates timestamps for stamped lines', lyr.count('[') == 2 and 'Gamma' in lyr, lyr)
     # lyrics display + full screen
-    pg.click('#player [data-a=lyropts]'); pg.evaluate("const r=document.querySelector('[data-lyr=size]');r.value=34;r.dispatchEvent(new Event('input',{bubbles:true}))")
+    lyrmenu(pg, 'lyropts'); pg.evaluate("const r=document.querySelector('[data-lyr=size]');r.value=34;r.dispatchEvent(new Event('input',{bubbles:true}))")
     check('lyrics text size customisation', ev(pg, "document.querySelector('#lyr').style.getPropertyValue('--lyr')") == '34px'); pg.click('#modal [data-a=closemodal]')
-    pg.click('#player [data-a=lyrfs]'); pg.wait_for_timeout(200); check('full-screen lyrics mode', ev(pg, "document.querySelector('#player').classList.contains('lyrfs')")); pg.click('#player [data-a=lyrfs]')
+    lyrmenu(pg, 'lyrfs'); pg.wait_for_timeout(200); check('full-screen lyrics mode', ev(pg, "document.querySelector('#player').classList.contains('lyrfs')")); lyrmenu(pg, 'lyrfs')
     # ---------------- queue editing ----------------
     ev(pg, '__luma.eng.pause()'); pg.click('#player [data-a=ptab][data-v=queue]'); pg.wait_for_timeout(400)
     check('queue sheet: title, count + total duration, toggles, Continue Playing chips, current song card', 'Queue' in pg.inner_text('#sheet .qtop') and 'songs ·' in pg.inner_text('#qcount') and pg.locator('#sheet .qtog .tp').count() == 3 and pg.locator('#sheet .contp .chip').count() == 4 and pg.locator('#qlist .qnow').count() == 1); shot('queue')

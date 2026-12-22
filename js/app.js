@@ -1770,6 +1770,7 @@ Object.assign(A, {
     try { const r = await LY.aiTranslate(['I will always love you'], lyrLang(), S.set.ai); if (m) m.textContent = '✔ ' + r.lines[0]; } catch (e) { if (m) m.textContent = '✖ ' + e.message; } },
   aiclear: () => { S.set.ai = { ...S.set.ai, key: '' }; saveAll(); render(); toast(tt('API key removed')); }
 });
+for (const k of ['editlyrics', 'lyropts', 'lyrfs', 'importlrc', 'exportlrc', 'findlyrics']) { const f = A[k]; if (f) A[k] = (...a) => { if (String(S.sheet).includes('lyrmenu')) closeSheet(); return f(...a); }; }
 const _sact47 = A.sact; A.sact = async (v, d) => { const x = findAny(d.id) || cur(); const m = { eq: () => A.eqsheet(), tempo: () => { closeSheet(); A.tempo(); }, karaoke: () => A.karaoke(), refetchart: () => { closeSheet(); refetchArt(x); }, info: () => detailsSheet(x) };
   if (m[v] && x) return m[v](); return _sact47(v, d); };
 document.addEventListener('input', e => { const x = e.target;

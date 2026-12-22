@@ -398,7 +398,7 @@ test('v4.7 romanization: Hangul (linking, ㄹㄹ) and kana (digraphs, small tsu,
   assert.ok(LY.needsRoman(['hello', '사랑해']) && !LY.needsRoman(['hello']));
 });
 test('v4.7 karaoke mode switching: gain plan per mode and level', async () => {
-  globalThis.window ||= globalThis; globalThis.document ||= { addEventListener() { } }; globalThis.Audio ||= class { addEventListener() { } };
+  globalThis.window ||= globalThis; globalThis.navigator ||= {}; globalThis.document ||= { addEventListener() { } }; globalThis.Audio ||= class { addEventListener() { } };
   const { Engine } = await import('../js/engine.js');
   assert.deepEqual(Engine.vocalGains('off'), { dry: 1, inst: 0, leftIn: 0, voc: 0 });
   assert.deepEqual(Engine.vocalGains('instrumental', 0), { dry: 0, inst: 1, leftIn: 0, voc: 0 });
